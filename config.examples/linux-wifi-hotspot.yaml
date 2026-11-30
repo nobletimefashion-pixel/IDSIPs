@@ -1,0 +1,84 @@
+# Topology 3 - LINUX ADMIN PC hosts the WI-FI HOTSPOT (AP mode)
+#
+# Physical: phones/laptops connect to the admin PC's own Wi-Fi adapter in
+# AP mode (NetworkManager connection "Hotspot" or hostapd). The AP interface
+# (e.g. wlan0, ap0, hostapd0) holds the gateway address 192.168.137.1/24
+# (default NM hotspot) and every connected client routes its internet
+# THROUGH this PC:
+#
+#   [phone/laptop] --Wi-Fi--> [AP interface] 192.168.137.1, ip_forward=1
+#        client 192.168.137.x        |  MASQUERADE + FORWARD ACCEPT
+#                               [WAN adapter] (internet)
+#
+# SentinelNet runs on the Linux host and captures the AP interface (NOT the
+# WAN adapter). Because client traffic flows THROUGH this host
+# (ip_forward=1), the linux_nft adapter's FORWARD rules genuinely isolate
+# the client - topology: inline. `auto` verifies this: it checks BOTH
+# ip_forward=1 AND that this host holds an address in monitored_subnet.
+#
+# One-time gateway setup (if you did not use NetworkManager's built-in
+# hotspot, which does this for you):
+#   sudo sysctl -w net.ipv4.ip_forward=1
+#   sudo iptables -A FORWARD -s 192.168.137.0/24 -j ACCEPT
+#   sudo iptables -t nat -A POSTROUTING -s 192.168.137.0/24 -j MASQUERADE
+#
+# NOTE: this is different from a PHONE-hosted hotspot (the phone is the
+# router, this PC is just another device on 192.168.47.x) - in that case
+# isolation from this PC is advisory only (topology: passive).
+#
+# Capture rights: the user must be in the wireshark group
+# (sudo usermod -aG wireshark $USER). `interface: auto` prefers the AP
+# interface (ap*, hostapd*, wlan*ap*) over the WAN adapter.
+platform: linux
+capture:
+  interface: auto               # auto-picks the AP/hotspot interface
+  tshark_path: tshark
+  capture_filter: tcp or udp
+  idle_timeout_s: 10
+  active_timeout_s: 60
+  monitored_subnet: 192.168.137.0/24   # default NM hotspot subnet
+  max_open_flows: 50000
+suricata:
+  eve_path: data/suricata/eve.json
+  stale_after_s: 120
+model:
+  type: random_forest
+  path: models/random_forest.pkl
+  meta_path: models/model_meta.json
+  benign_label: BENIGN
+thresholds:
+  alert: 0.6
+  isolate: 0.85
+policy:
+  min_flagged_flows: 3
+  window_s: 60
+response:
+  adapter: linux_nft
+  dry_run: true                 # verify first; flip to false with sudo rights
+  isolation_ttl_min: 30
+  topology: inline              # the hotspot clients route through this host
+  whitelist:
+  - 192.168.137.1               # the AP gateway (this host) - never block it
+directory:
+  provider: mock
+database:
+  path: data/sentinelnet.db
+  retention_days: 30
+server:
+  host: 127.0.0.1
+  port: 8080
+  api_token: ''
+notifications:
+  webhook_url: ''
+ui:
+  theme: hacker
+  native_window: true
+bootstrap:
+  enabled: true
+  auto_install_deps: true
+  auto_start: true
+  auto_install_tools: true
+  wireshark_url: ''
+  suricata_url: ''
+  rules_url: ''
+  assets: []

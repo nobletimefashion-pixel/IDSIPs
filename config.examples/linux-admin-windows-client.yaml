@@ -1,0 +1,72 @@
+# Topology 2 - LINUX ADMIN captures WINDOWS CLIENT traffic
+#
+# Physical: Windows client on a LAN whose gateway/NAT (or bridge) is the
+# Linux admin host, e.g. Linux IP forwarding + masquerading:
+#     sudo sysctl -w net.ipv4.ip_forward=1
+#     sudo iptables -t nat -A POSTROUTING -s <client_subnet> -j MASQUERADE
+#     sudo iptables -A FORWARD -s <client_subnet> -j ACCEPT
+# or a Linux bridge (br0) the Windows client is attached to.
+#
+# SentinelNet runs on the Linux host capturing the uplink/bridge interface.
+# Because the client's traffic flows THROUGH the Linux host (ip_forward=1),
+# the linux_nft adapter adds FORWARD rules and is genuinely effective -
+# set topology: inline. On a pure mirror/SPAN setup keep topology: passive
+# and treat isolation as advisory (the UI says so explicitly).
+platform: linux
+capture:
+  # interface: name from `tshark -D` (e.g. eth0, br0) - user must be in the
+  # wireshark group: sudo usermod -aG wireshark $USER
+  interface: auto
+  tshark_path: tshark
+  capture_filter: tcp or udp
+  idle_timeout_s: 10
+  active_timeout_s: 60
+  # the WINDOWS CLIENTS' subnet (change to your lab's client LAN)
+  monitored_subnet: 192.168.137.0/24
+  max_open_flows: 50000
+suricata:
+  # Suricata is NOT in the Arch official repos (AUR: paru -S suricata), or
+  # run it on a side VM/container that shares this eve.json (NFS/SMB/copy)
+  eve_path: data/suricata/eve.json
+  stale_after_s: 120
+model:
+  type: random_forest
+  path: models/random_forest.pkl
+  meta_path: models/model_meta.json
+  benign_label: BENIGN
+thresholds:
+  alert: 0.6
+  isolate: 0.85
+policy:
+  min_flagged_flows: 3
+  window_s: 60
+response:
+  adapter: linux_nft
+  dry_run: true                # verified in docs; flipping to false needs root
+  isolation_ttl_min: 30
+  topology: inline             # this Linux host carries the client traffic
+  whitelist:
+  - 192.168.137.1              # the Linux gateway itself
+directory:
+  provider: mock
+database:
+  path: data/sentinelnet.db
+  retention_days: 30
+server:
+  host: 127.0.0.1
+  port: 8080
+  api_token: ''
+notifications:
+  webhook_url: ''
+ui:
+  theme: hacker
+  native_window: false         # headless Linux: plain browser tab
+bootstrap:
+  enabled: true
+  auto_install_deps: true
+  auto_start: true
+  auto_install_tools: true
+  wireshark_url: ''
+  suricata_url: ''
+  rules_url: ''
+  assets: []

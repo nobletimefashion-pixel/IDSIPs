@@ -1,0 +1,411 @@
+SENTINELNET - INTEGRATION & RUN GUIDE
+=====================================
+
+All settings live in sentinelnet/config.yaml.
+Path in model/suricata settings is resolved relative to config.yaml.
+
+--------------------------------------------------------------------------------
+0. PREREQUISITES
+--------------------------------------------------------------------------------
+  Any Python 3.10+ on Windows or Linux. Create a venv once:
+     python -m venv .venv
+     Linux:   .venv/bin/pip install -r requirements.txt
+     Windows: .venv\Scripts\pip install -r requirements.txt
+  Required packages (in requirements.txt): fastapi uvicorn pyyaml pydantic
+    scikit-learn joblib numpy pandas pytest httpx
+
+  NOTE: the bootstrapper (section 1b) can verify AND auto-install missing
+  packages, so a bare env is fine - just run it first.
+
+  LIVE CAPTURE PERMISSION (Linux): tshark needs dumpcap to have capture
+  capabilities. If live mode logs "tshark cannot capture - add the user to the
+  wireshark group", fix it once with:
+     sudo usermod -aG wireshark $USER     # then log out and back in
+  (or, without re-login, grant the binary the caps directly:
+     sudo setcap cap_net_raw,cap_net_admin+eip /usr/bin/dumpcap )
+  SentinelNet reports this as a permanent error on the tshark health component
+  ("down" + the exact fix) and stops retrying, instead of respawning tshark
+  every few seconds. Windows: install Npcap and run from an elevated shell.
+
+--------------------------------------------------------------------------------
+1. HOW TO RUN THE DASHBOARD
+--------------------------------------------------------------------------------
+  cd sentinelnet          # the repo root (where run.py + config.yaml live)
+  PY=.venv/bin/python     # Windows: PY=.venv\Scripts\python.exe
+
+  $PY run.py                   # LIVE mode (default): TShark capture + Suricata tailer
+  $PY run.py --live            # same as default
+  $PY run.py --pcap file.pcap  # replay a pcap through the full pipeline
+  $PY run.py --demo            # synthetic data for UI work only (no sensors)
+  $PY run.py --port 8080       # override port (default from config.yaml)
+  $PY run.py -v                # verbose/debug logging
+
+  Then open:  http://127.0.0.1:8080
+  Backend status:  curl -s http://127.0.0.1:8080/api/health | python -m json.tool
+
+  The sidebar shows overall status and the exact reason any component is down.
+  To start with an empty database, stop the server and delete data/sentinelnet.db*
+
+  Cross-platform notes (see docs/CROSS_OS_TOPOLOGIES.md):
+    - platform: auto in config.yaml detects Windows vs Linux at load time
+    - capture.interface: auto picks a real NIC via `tshark -D` at startup
+      (prefers a hotspot/AP adapter - Mobile Hotspot / Wi-Fi Direct / ICS
+      virtual NIC, Linux ap*/hostapd* - over a concrete NIC, then any/loopback)
+    - tshark_path: tshark resolves through PATH / standard install dirs
+      (on Windows that includes %ProgramFiles%\Wireshark, which is usually
+      not on PATH)
+    - Topologies: A) Windows admin + Linux client (ICS), B) Linux admin +
+      Windows client (NAT/bridge), C) admin PC hosts the Mobile Hotspot
+      (Wi-Fi) - ready-made configs in config.examples/ (incl.
+      windows-mobile-hotspot.yaml and linux-wifi-hotspot.yaml), and
+      response.topology: auto verifies gateway status from the host's own
+      addresses in capture.monitored_subnet.
+
+--------------------------------------------------------------------------------
+1b. BOOTSTRAPPER  (setup wizard - runs BEFORE the dashboard UI)
+--------------------------------------------------------------------------------
+  Entry point: bootstrap.py (tkinter splash) sharing backend/bootstrap.py
+  (the UI-agnostic setup engine). Run this instead of run.py when in doubt.
+
+    python bootstrap.py                  splash window, setup, launch dashboard
+    python bootstrap.py --console        plain-text mode (no tkinter needed)
+    python bootstrap.py --setup-only     verify/setup but do NOT launch run.py
+    python bootstrap.py --no-auto-start  wait for the START button in the splash
+    python bootstrap.py --no-browser     do not open the web browser
+    python bootstrap.py --no-install-deps  never run pip; fail if packages missing
+    python bootstrap.py --no-install-tools never download/install tshark, Suricata
+                                          or rules (detect-only sensors phase)
+    python bootstrap.py -- --demo        anything after -- is passed to run.py
+    python bootstrap.py -v               verbose logging
+
+  What it does, in order (weighted progress bar):
+    1. preflight     python version, data/models/static dirs writable, venv
+    2. config        load + validate config.yaml
+    3. dependencies  probe requirements.txt (pip install if auto-install enabled)
+    4. assets        download / sha256-check / extract bootstrap.assets from
+                     config.yaml (atomic .part writes, zip-slip guard)
+    5. sensors       tshark + Suricata: detect, and when bootstrap.
+                     auto_install_tools is true (default) also:
+                       - Windows: download pinned official installers and run
+                         them silently (Wireshark NSIS /S incl. Npcap; Suricata
+                         MSI /qn, no reboot) - no prompts, no UAC dialogs
+                       - Linux: non-interactive package install via apt/dnf when
+                         passwordless sudo works; Arch: Suricata is AUR-only so
+                         the wizard prints "paru -S suricata" instead
+                       - fetch ET Open rules (suricata-8.0 set) into
+                         data/suricata/rules (cached; skip if present)
+                       - patch data/suricata/suricata-local.yaml for THIS
+                         machine: default-log-dir, default-rule-path,
+                         rule-files, classification/reference paths, and the
+                         af-packet/pcap interface = capture.interface
+                     then verify: tshark -D lists capture.interface, eve.json
+                     exists (warn with the exact suricata start command if not)
+    6. database      open sqlite, ensure schema, report row counts
+    7. model         model_meta.json + random_forest.pkl present and loadable
+    8. launch        spawn run.py, poll /api/health (60s), open the dashboard
+                     (native window when ui.native_window is true, else browser)
+
+  Installer URLs are pinned in backend/bootstrap.py (Wireshark 4.6.9 x64,
+  Suricata 8.0.7 MSI, ET Open rules) and overridable in config.yaml:
+    bootstrap.wireshark_url / bootstrap.suricata_url / bootstrap.rules_url
+
+  Rules of the road:
+    - phases never crash the wizard; failures land in the report and later
+      phases are marked [SKIP]
+    - warnings (missing tshark/eve/model, live response adapter) finish a
+      phase as [WARN] - the run is still OK
+    - tool installs are best-effort: a failed download/install warns and the
+      sensors phase continues (setup never blocks on the network or sudo)
+    - ESC aborts; CTRL+R retries; closing the splash leaves a healthy
+      dashboard running
+    - app logs during launch go to data/app_stdout.txt / data/app_stderr.txt
+    - native window (ui.native_window, default true): run.py serves in a
+      background thread and opens the dashboard in a pywebview OS window
+      (WebView2 on Windows, no browser chrome). Closing the window stops the
+      server. If no GUI toolkit is available the browser tab is opened
+      instead. Force either mode: python run.py --native | --browser
+      (--no-browser suppresses both). Takes effect on next start.
+    - bootstrap.assets is empty by default; see the commented example in
+      config.yaml to fetch a rules/update bundle on every fresh machine
+
+  Verify without the GUI:
+    python bootstrap.py --console --setup-only --no-install-deps --no-install-tools
+    # expect "SETUP COMPLETE" and exit code 0
+
+--------------------------------------------------------------------------------
+2. TSHARK  (live packets -> flow features -> model input)
+--------------------------------------------------------------------------------
+  What it does: tshark streams packets to backend/sensors/tshark_capture.py,
+  flow_aggregator.py closes flows (idle 10s / active 60s) and computes the
+  CICFlowMeter-style feature vector fed to the model.
+
+  2.1 Install / permissions (capture needs dumpcap privileges):
+        Arch:   sudo pacman -S wireshark-cli
+        Then:   sudo usermod -aG wireshark $USER     # log out and back in
+        Verify: tshark -D        # must list interfaces WITHOUT permission errors
+      Alternative: run the whole dashboard with sudo (works but not recommended).
+
+  2.2 config.yaml:
+        capture:
+          interface: auto            # NIC auto-detected via `tshark -D`
+                                     # (or set a concrete name from `tshark -D`)
+          tshark_path: tshark        # auto-resolved; absolute path if needed
+          capture_filter: tcp or udp # BPF filter passed to `tshark -f`
+          monitored_subnet: 10.0.0.0/24
+          idle_timeout_s: 10
+          active_timeout_s: 60
+          max_open_flows: 50000
+
+  2.3 The command run for you (see build_args() in sensors/tshark_capture.py):
+        tshark -i eth0 -l -n -f "tcp or udp" -T fields -e <fields...>
+
+  2.4 Health check: /api/health -> components.tshark.status == "ok"
+
+--------------------------------------------------------------------------------
+3. SURICATA  (signature alerts -> "Suricata alerts" KPI + correlation)
+--------------------------------------------------------------------------------
+  3.1 Install Suricata (NOT in Arch official repos as of 10/2026):
+        AUR:      paru -S suricata        (or your preferred AUR helper)
+        or build from source: https://suricata.io/download/
+        Debian/Ubuntu target: sudo apt install suricata
+
+  3.2 Run it so eve.json exists, e.g.:
+        sudo systemctl enable --now suricata
+      or manually:
+        sudo suricata -c /etc/suricata/suricata.yaml -i eth0 -k none
+      Verify events are being written:
+        tail -f /var/log/suricata/eve.json | grep '"event_type":"alert"'
+
+  3.3 config.yaml:
+        suricata:
+          eve_path: /var/log/suricata/eve.json   # must exist; JSON-lines format
+          stale_after_s: 120
+
+  3.4 sensors/suricata_tail.py follows eve.json from the current end of file,
+      survives rotation/truncation, and only ingests event_type=alert.
+      Suricata "flow" events are stored as a cross-check of TShark flows.
+
+  3.5 Health check: /api/health -> components.suricata.status == "ok"
+
+--------------------------------------------------------------------------------
+4. RANDOM FOREST MODEL  (flow scoring)
+--------------------------------------------------------------------------------
+  4.1 Put two files at the default location (models/ relative to config.yaml):
+
+        random_forest.pkl    joblib dump of a sklearn classifier WITH
+                             predict_proba (RandomForestClassifier, Pipeline, ...)
+
+        model_meta.json      {
+                               "feature_names": ["Flow Duration", ...],
+                               "classes": ["BENIGN", "ATTACK", ...],
+                               "benign_label": "BENIGN",
+                               "trained_with": {"sklearn": "1.5.2"}
+                             }
+
+  4.2 config.yaml:
+        model:
+          type: random_forest
+          path: models/random_forest.pkl
+          meta_path: models/model_meta.json
+          benign_label: BENIGN
+
+  4.3 feature_names in model_meta.json must be EXACT keys (and the exact order)
+      of the dict built in sensors/flow_aggregator.py - CICIDS2017-style names
+      such as: Flow Duration, Total Fwd Packets, Total Backward Packets,
+      Flow Bytes/s, Flow Packets/s, Flow IAT Mean, Fwd IAT Total,
+      FIN Flag Count, Init_Win_bytes_forward, Average Packet Size,
+      Down/Up Ratio, Subflow Fwd Bytes, Idle Max, ... (full list in that file,
+      search for "feats = {"). Unknown names fail at predict time with a
+      missing-feature error.
+
+  4.4 Score = 1 - P(benign). Alert if score >= 0.60, auto-isolate >= 0.85
+      (thresholds.alert / thresholds.isolate in config.yaml).
+
+  4.5 The model is loaded and validated once at startup. If the file is
+      missing, health reports "model: down" with the path and the dashboard
+      shows no scores - it never fakes predictions.
+
+  4.6 Health check: /api/health -> components.model.status == "ok"
+
+--------------------------------------------------------------------------------
+5. VERIFY THE WHOLE PIPELINE
+--------------------------------------------------------------------------------
+  curl -s http://127.0.0.1:8080/api/health | python -m json.tool
+
+  Expect: tshark ok, suricata ok, model ok, database ok -> overall "ok".
+  The dashboard sidebar should read "Pipeline ok ..." and the KPIs should
+  start moving as traffic/alerts arrive (7-day ranges keep history in SQLite,
+  retention: database.retention_days).
+
+  Domain evidence vs verified visits:
+    /api/domains          -> network contacts only (DNS qname, TLS SNI,
+                             HTTP Host, Suricata DNS). Never proves a visit.
+    /api/visited-sites    -> verified website visits from the paired browser
+                             extension only (/api/browser/*). Empty until the
+                             extension is paired (Settings page -> one-time code).
+
+--------------------------------------------------------------------------------
+6. RESPONSE / ISOLATION (optional, safe by default)
+--------------------------------------------------------------------------------
+  config.yaml:
+    response:
+      adapter: noop            # noop | linux_nft | windows_firewall
+      dry_run: true            # true = nothing is actually isolated
+      isolation_ttl_min: 30
+      topology: auto           # auto | passive | inline (see note below)
+      whitelist: [10.0.0.1, 10.0.0.2]
+
+  Keep dry_run: true until you wire a real adapter in backend/response/.
+  Isolation decisions still show up as incidents (approve / deny / release from
+  the dashboard).
+
+  Where a block actually applies depends on the monitor's TOPOLOGY, and the
+  system is honest about it (see docs/CROSS_OS_TOPOLOGIES.md):
+    passive - mirror/SPAN or bridge tap: a rule on the monitor does NOT cut the
+              client off; isolation is ADVISORY (state + TTL + audit), and every
+              audit row + incident is tagged "ADVISORY ONLY".
+    inline  - this host carries the client traffic (NAT/ICS gateway, router):
+              a rule genuinely blocks the client.
+    auto    - the adapter decides (linux_nft checks ip_forward; the Windows
+              firewall adapter reports "unknown" and tells you to set it).
+  The dashboard shows this on the Settings page ("Topology & isolation reach")
+  and the sidebar, and /api/topology + /api/health.components.response expose
+  inline_effective so the posture is never faked.
+
+--------------------------------------------------------------------------------
+7. TESTS
+--------------------------------------------------------------------------------
+  cd sentinelnet
+  .venv/bin/python -m pytest tests/ -q           # Linux
+  .venv\Scripts\python.exe -m pytest tests\ -q   # Windows
+  # 199 tests: aggregator, detector, policy, suricata tailer, API + WebSocket,
+  # bootstrapper engine (tests/test_bootstrap.py), cross-OS discovery
+  # (tests/test_discovery.py), response adapters + topology honesty
+  # (tests/test_adapters.py), network-contact/MAC telemetry (tests/test_domains.py),
+  # browser-extension pairing + verified-visit separation (tests/test_api.py),
+  # the simulated-attack harness (tests/test_simulation.py) and tshark
+  # arg-building/field-adaptation (tests/test_tshark_capture.py).
+
+--------------------------------------------------------------------------------
+8. SIMULATED-ATTACK TESTING (safe, repeatable, self-cleaning)
+--------------------------------------------------------------------------------
+  Runs SAFE traffic through the REAL pipeline (FlowAggregator -> model ->
+  policy -> db) to verify detection + isolation, then ALWAYS cleans up:
+    - simulated hosts use RFC 5737 TEST-NET-1 (192.0.2.x), never real IPs
+    - dry-run is forced (no firewall touched) unless you pass --allow-live
+    - cleanup purges every 192.0.2.x row and releases any test isolation
+
+    .venv/bin/python simulate.py run                      # in-process, temp db
+    .venv/bin/python simulate.py run --score 0.9          # deterministic policy test
+    .venv/bin/python simulate.py run --scenario port_scan --score 0.9
+    .venv/bin/python simulate.py run --api http://127.0.0.1:8080  # via a running dashboard
+    .venv/bin/python simulate.py cleanup                  # remove any leftovers (safe to repeat)
+
+  Exit code 0 = every verification check passed. The same run/cleanup is
+  available in the dashboard under the "Simulation" page and at
+  POST /api/simulate/run and POST /api/simulate/cleanup.
+  Scenarios: benign, port_scan, web_attack, dos_burst, dns_anomaly,
+  suricata_alert, all (default).
+
+--------------------------------------------------------------------------------
+9. FAKE-CLIENT LAB (verify the "needs real hardware" items without a client)
+--------------------------------------------------------------------------------
+  Builds a throwaway network namespace with a virtual client, runs the REAL
+  pipeline in live mode against real packets, and checks capture-honesty,
+  real firewall effect, NAT, eve.json ingestion, model scoring and MAC
+  learning end-to-end (31 checks, ~90s, no root, host never touched):
+
+    .venv/bin/pip install scapy
+    unshare -Urn -- .venv/bin/python lab/fake_client_lab.py
+
+  Exit 0 + lab/report.json. Full walkthrough: lab/README.md.
+
+--------------------------------------------------------------------------------
+10. DOMAIN BLOCKING AND MANUAL ISOLATION
+--------------------------------------------------------------------------------
+  Turn it on in config.yaml (off by default; dry_run stays true):
+
+    domain_block:
+      enabled: true
+      dns_listen: auto      # first local address in capture.monitored_subnet
+      upstream: 1.1.1.1     # resolver for names that are NOT blocked
+      block_dot_doh: true   # drop outbound TCP/853 + UDP/443 (LIVE only)
+
+  How it works
+  ------------
+  A) DNS sinkhole (primary). A tiny stdlib UDP DNS server binds to the hotspot
+     gateway address (default: the first local address inside
+     capture.monitored_subnet, e.g. 192.168.137.1) on port 53. For every query
+     it asks the blocklist for that client IP (scope "all" or that IP, and
+     SUBDOMAINS match: blocking example.com also blocks a.example.com). A match
+     is answered with A=0.0.0.0 (empty AAAA); everything else is forwarded to
+     domain_block.upstream and the answer returned. It runs in a daemon thread
+     and a bad packet can never crash the app.
+
+     If port 53 is already taken the status becomes "degraded" with the exact
+     reason and mechanism B takes over - it never crashes the app. /api/health
+     shows it as the component "domain_block" (ok | degraded | down + reason).
+
+  B) Dynamic IP block (fallback/secondary). When the capture pipeline records
+     a blocked domain (DNS answer / TLS SNI / HTTP Host) and the sinkhole is
+     not serving, SentinelNet resolves the domain and asks the response
+     adapter to block those destination IPs for that client for
+     response.isolation_ttl_min, using tagged rules (Linux:
+     --comment sentinelnet-domain, Windows: rule name SentinelNet-dom-<ip>).
+     BEST EFFORT ONLY: CDN IPs are shared, so this can over-block other
+     services on this host.
+
+  dry_run: no firewall rules are touched and no system DNS setting is changed.
+  The sinkhole itself is a harmless userspace server, so it still answers
+  blocked names when domain_block.enabled is true; every action is logged
+  with a "dry-run" prefix.
+
+  Windows caveat (ICS / Mobile Hotspot)
+  -------------------------------------
+  Windows Internet Connection Sharing and Mobile Hotspot already run a DNS
+  proxy on 192.168.137.1:53. The sinkhole cannot bind that address:port and
+  will report "degraded", falling back to mechanism B. To use the sinkhole:
+    1) Stop the hotspot / ICS DNS proxy, then start SentinelNet first.
+    2) Or point the client's DNS at another address on this PC that the
+       sinkhole can bind (set domain_block.dns_listen to that IP) and hand
+       that IP out as the DNS server.
+  Check what is holding the port:
+    netstat -ano | findstr :53      (then: tasklist /FI "PID eq <pid>")
+
+  DoH / QUIC bypass caveat
+  ------------------------
+  A browser using DNS-over-HTTPS (DoH) or QUIC (HTTP/3) bypasses a plain DNS
+  sinkhole: the domain name is hidden inside encrypted traffic. With
+  domain_block.block_dot_doh: true AND dry_run: false, SentinelNet also drops
+  outbound TCP/853 (DoT) and UDP/443 (QUIC/HTTP-3) from the monitored subnet
+  (tagged rules: Linux --comment sentinelnet-doh, Windows SentinelNet-doh-*).
+  For the demo, also disable Secure DNS/DoH in the client browser:
+  Chrome/Edge: Settings -> Privacy and security -> Security -> "Use secure DNS"
+  = OFF. Firefox: Settings -> Privacy & Security -> DNS over HTTPS = Off.
+
+  API endpoints
+  -------------
+    GET    /api/blocklist                     list entries
+    POST   /api/blocklist                     {domain, scope?, reason?}
+    DELETE /api/blocklist?domain=&scope=      also accepts a JSON body
+    POST   /api/hosts/{ip}/isolate            {reason?} - manual isolation
+    GET    /api/traffic/sites?range=24h       per-client website contacts
+  All mutating calls need the Bearer token when server.api_token is set.
+  The gateway (first usable address of monitored_subnet, e.g. 192.168.137.1)
+  and every response.whitelist entry can never be isolated (400).
+
+  Demo script (two laptops, laptop A runs SentinelNet + the hotspot)
+  ------------------------------------------------------------------
+  1) Laptop A: start the Mobile Hotspot (192.168.137.1/24), start SentinelNet
+     in live mode. Laptop B: connect to the hotspot.
+  2) Laptop B: disable DoH in the browser (see above).
+  3) Browse a few sites on laptop B; watch the Traffic page
+     "Websites visited by clients" table fill up (refresh every 5 s).
+  4) Block a domain (Block = all clients, or "Block for client"); reload the
+     site on laptop B and show it fail. Unblock restores access.
+  5) IDS/IPS still works: .venv/bin/python simulate.py run --score 0.9
+     (safe, self-cleaning) - or trigger a real alert.
+  6) Users page: "Isolate client" on laptop B's row, confirm the dialog (a
+     persistent warning is shown when dry_run is false). Show that B is cut
+     off, then press Release.
+  7) .venv/bin/python simulate.py cleanup

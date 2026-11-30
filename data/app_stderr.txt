@@ -1,0 +1,122 @@
+2026-10-10 13:23:09,439 INFO    sentinelnet.model: build_detector: model.path=C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\models\random_forest.pkl
+2026-10-10 13:23:09,440 INFO    sentinelnet.model: build_detector: model.meta_path=C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\models\model_meta.json
+2026-10-10 13:23:09,440 INFO    sentinelnet.model: build_detector: benign_label='BENIGN'
+2026-10-10 13:23:09,441 INFO    sentinelnet.model: build_detector: metadata ok (77 features, 15 classes: ['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'])
+2026-10-10 13:23:09,441 INFO    sentinelnet.model: ============================================================
+2026-10-10 13:23:09,441 INFO    sentinelnet.model: MODEL CONNECT: attempting to load C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\models\random_forest.pkl
+2026-10-10 13:23:10,907 INFO    sentinelnet.model: MODEL CONNECT: loading random_forest.pkl (172.0 MB) with sklearn 1.9.1 ...
+2026-10-10 13:23:11,376 INFO    sentinelnet.model: MODEL CONNECT: unpickled in 0.47s | type=RandomForestClassifier | n_features_in_=77 | classes_=['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14']
+2026-10-10 13:23:11,377 WARNING sentinelnet.model: MODEL CONNECT WARNING: model.classes_ ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14'] != model_meta.classes ['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'] - trusting model_meta for display labels and feature order
+2026-10-10 13:23:11,378 INFO    sentinelnet.model: MODEL CONNECTED: random_forest.pkl | classes=['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'] | benign='BENIGN' (index=0) | features=77 | label_encoder=C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\models\label_encoder.pkl | log=C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\data\model.log
+2026-10-10 13:23:11,378 INFO    sentinelnet.model: ============================================================
+2026-10-10 13:23:11,381 INFO    sentinelnet.model: FEATURE COMPAT OK: flow_aggregator feature set matches model_meta exactly (77 features)
+INFO:     Started server process [16488]
+INFO:     Waiting for application startup.
+2026-10-10 13:23:11,468 INFO    sentinelnet.pipeline: pipeline started in live mode
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8080 (Press CTRL+C to quit)
+2026-10-10 13:23:11,472 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i Wi-Fi -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-10-10 13:23:12,742 INFO    sentinelnet.model: MODEL PREDICT: scored 1 flow(s) ok | last score=0.253 class=BENIGN
+INFO:     127.0.0.1:64398 - "WebSocket /ws/live" [accepted]
+INFO:     connection open
+2026-10-10 13:29:18,890 INFO    sentinelnet.model: MODEL PREDICT: scored 500 flow(s) ok | last score=0.025 class=BENIGN
+INFO:     127.0.0.1:49776 - "WebSocket /ws/live" [accepted]
+INFO:     connection open
+2026-10-12 14:57:50,901 INFO    sentinelnet.model: build_detector: model.path=C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\models\random_forest.pkl
+2026-10-12 14:57:50,902 INFO    sentinelnet.model: build_detector: model.meta_path=C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\models\model_meta.json
+2026-10-12 14:57:50,903 INFO    sentinelnet.model: build_detector: benign_label='BENIGN'
+2026-10-12 14:57:50,903 INFO    sentinelnet.model: build_detector: metadata ok (77 features, 15 classes: ['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'])
+2026-10-12 14:57:50,903 INFO    sentinelnet.model: ============================================================
+2026-10-12 14:57:50,903 INFO    sentinelnet.model: MODEL CONNECT: attempting to load C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\models\random_forest.pkl
+2026-10-12 14:57:52,453 INFO    sentinelnet.model: MODEL CONNECT: loading random_forest.pkl (172.0 MB) with sklearn 1.9.1 ...
+2026-10-12 14:57:53,007 INFO    sentinelnet.model: MODEL CONNECT: unpickled in 0.55s | type=RandomForestClassifier | n_features_in_=77 | classes_=['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14']
+2026-10-12 14:57:53,007 WARNING sentinelnet.model: MODEL CONNECT WARNING: model.classes_ ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14'] != model_meta.classes ['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'] - trusting model_meta for display labels and feature order
+2026-10-12 14:57:53,007 INFO    sentinelnet.model: MODEL CONNECTED: random_forest.pkl | classes=['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'] | benign='BENIGN' (index=0) | features=77 | label_encoder=C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\models\label_encoder.pkl | log=C:\Users\Muhammad Rehan\Downloads\Project\Project\sentinelnet\data\model.log
+2026-10-12 14:57:53,007 INFO    sentinelnet.model: ============================================================
+2026-10-12 14:57:53,009 INFO    sentinelnet.model: FEATURE COMPAT OK: flow_aggregator feature set matches model_meta exactly (77 features)
+INFO:     Started server process [10968]
+INFO:     Waiting for application startup.
+2026-10-12 14:57:53,160 INFO    sentinelnet.pipeline: pipeline started in live mode
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8080 (Press CTRL+C to quit)
+2026-10-12 14:57:53,194 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i Wi-Fi -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-10-14 14:31:12,139 INFO    sentinelnet.model: build_detector: model.path=C:\Users\Muhammad Rehan\Downloads\Project\sentinelnet\models\random_forest.pkl
+2026-10-14 14:31:12,140 INFO    sentinelnet.model: build_detector: model.meta_path=C:\Users\Muhammad Rehan\Downloads\Project\sentinelnet\models\model_meta.json
+2026-10-14 14:31:12,140 INFO    sentinelnet.model: build_detector: benign_label='BENIGN'
+2026-10-14 14:31:12,140 INFO    sentinelnet.model: build_detector: metadata ok (77 features, 15 classes: ['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'])
+2026-10-14 14:31:12,141 INFO    sentinelnet.model: ============================================================
+2026-10-14 14:31:12,141 INFO    sentinelnet.model: MODEL CONNECT: attempting to load C:\Users\Muhammad Rehan\Downloads\Project\sentinelnet\models\random_forest.pkl
+2026-10-14 14:31:13,649 INFO    sentinelnet.model: MODEL CONNECT: loading random_forest.pkl (172.0 MB) with sklearn 1.9.1 ...
+2026-10-14 14:31:14,089 INFO    sentinelnet.model: MODEL CONNECT: unpickled in 0.44s | type=RandomForestClassifier | n_features_in_=77 | classes_=['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14']
+2026-10-14 14:31:14,090 WARNING sentinelnet.model: MODEL CONNECT WARNING: model.classes_ ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14'] != model_meta.classes ['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'] - trusting model_meta for display labels and feature order
+2026-10-14 14:31:14,090 INFO    sentinelnet.model: MODEL CONNECTED: random_forest.pkl | classes=['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'] | benign='BENIGN' (index=0) | features=77 | label_encoder=C:\Users\Muhammad Rehan\Downloads\Project\sentinelnet\models\label_encoder.pkl | log=C:\Users\Muhammad Rehan\Downloads\Project\sentinelnet\data\model.log
+2026-10-14 14:31:14,090 INFO    sentinelnet.model: ============================================================
+2026-10-14 14:31:14,093 INFO    sentinelnet.model: FEATURE COMPAT OK: flow_aggregator feature set matches model_meta exactly (77 features)
+INFO:     Started server process [7876]
+INFO:     Waiting for application startup.
+2026-10-14 14:31:14,212 INFO    sentinelnet.pipeline: pipeline started in live mode
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8080 (Press CTRL+C to quit)
+2026-10-14 14:31:14,216 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i Wi-Fi -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+INFO:     127.0.0.1:64703 - "WebSocket /ws/live" [accepted]
+INFO:     connection open
+2026-10-14 14:31:26,287 INFO    sentinelnet.model: MODEL PREDICT: scored 1 flow(s) ok | last score=0.221 class=BENIGN
+2026-10-14 14:33:35,193 INFO    sentinelnet.model: MODEL PREDICT: scored 500 flow(s) ok | last score=0.221 class=BENIGN
+2026-10-14 14:36:16,619 INFO    sentinelnet.model: MODEL PREDICT: scored 1000 flow(s) ok | last score=0.221 class=BENIGN
+2026-10-14 14:38:17,689 INFO    sentinelnet.model: MODEL PREDICT: scored 1500 flow(s) ok | last score=0.235 class=BENIGN
+2026-10-14 14:40:27,628 INFO    sentinelnet.model: MODEL PREDICT: scored 2000 flow(s) ok | last score=0.235 class=BENIGN
+2026-10-14 14:42:45,305 INFO    sentinelnet.model: MODEL PREDICT: scored 2500 flow(s) ok | last score=0.142 class=BENIGN
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [7876]
+2026-11-21 12:39:08,076 INFO    sentinelnet.model: build_detector: model.path=C:\Users\haris\Downloads\sentinelnet\models\random_forest.pkl
+2026-11-21 12:39:08,076 INFO    sentinelnet.model: build_detector: model.meta_path=C:\Users\haris\Downloads\sentinelnet\models\model_meta.json
+2026-11-21 12:39:08,077 INFO    sentinelnet.model: build_detector: benign_label='BENIGN'
+2026-11-21 12:39:08,077 INFO    sentinelnet.model: build_detector: metadata ok (77 features, 15 classes: ['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'])
+2026-11-21 12:39:08,077 INFO    sentinelnet.model: ============================================================
+2026-11-21 12:39:08,077 INFO    sentinelnet.model: MODEL CONNECT: attempting to load C:\Users\haris\Downloads\sentinelnet\models\random_forest.pkl
+2026-11-21 12:39:08,077 INFO    sentinelnet.model: MODEL CONNECT: loading random_forest.pkl (172.0 MB) with sklearn 1.9.1 ...
+2026-11-21 12:39:08,379 INFO    sentinelnet.model: MODEL CONNECT: unpickled in 0.30s | type=RandomForestClassifier | n_features_in_=77 | classes_=['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14']
+2026-11-21 12:39:08,379 WARNING sentinelnet.model: MODEL CONNECT WARNING: model.classes_ ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14'] != model_meta.classes ['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'] - trusting model_meta for display labels and feature order
+2026-11-21 12:39:08,379 INFO    sentinelnet.model: MODEL CONNECTED: random_forest.pkl | classes=['BENIGN', 'Bot', 'DDoS', 'DoS GoldenEye', 'DoS Hulk', 'DoS Slowhttptest', 'DoS slowloris', 'FTP-Patator', 'Heartbleed', 'Infiltration', 'PortScan', 'SSH-Patator', 'Web Attack - Brute Force', 'Web Attack - Sql Injection', 'Web Attack - XSS'] | benign='BENIGN' (index=0) | features=77 | label_encoder=C:\Users\haris\Downloads\sentinelnet\models\label_encoder.pkl | log=C:\Users\haris\Downloads\sentinelnet\data\model.log
+2026-11-21 12:39:08,379 INFO    sentinelnet.model: ============================================================
+2026-11-21 12:39:08,395 INFO    sentinelnet.model: FEATURE COMPAT OK: all model features present (77); aggregator also provides 1 extra feature(s) for other models
+2026-11-21 12:39:08,395 WARNING sentinelnet.model: FEATURE COMPAT HINT: fix sensors/flow_aggregator.py feat names or re-export models/model_meta.json with the aggregator names
+INFO:     Started server process [34552]
+INFO:     Waiting for application startup.
+2026-11-21 12:39:08,630 INFO    sentinelnet.pipeline: pipeline started in live mode
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8080 (Press CTRL+C to quit)
+2026-11-21 12:39:08,634 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:39:10,562 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+INFO:     127.0.0.1:53444 - "WebSocket /ws/live" [accepted]
+INFO:     connection open
+2026-11-21 12:39:13,498 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:39:18,570 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:39:27,387 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:39:43,941 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:40:14,949 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:40:45,815 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:41:16,664 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:41:47,727 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:42:18,729 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+INFO:     127.0.0.1:53533 - "WebSocket /ws/live" [accepted]
+INFO:     connection open
+2026-11-21 12:42:49,790 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:43:22,167 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:43:53,015 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:44:24,306 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:44:55,053 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+2026-11-21 12:45:25,843 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{1BB4FC99-9AB9-42FE-8368-5F09926D3EC3} (Local Area Connection* 9) -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [34552]
+aiting for application startup.
+2026-11-21 12:42:26,773 INFO    sentinelnet.pipeline: pipeline started in live mode
+INFO:     Application startup complete.
+ERROR:    [Errno 10048] error while attempting to bind on address ('127.0.0.1', 8080): [winerror 10048] only one usage of each socket address (protocol/network address/port) is normally permitted
+INFO:     Waiting for application shutdown.
+2026-11-21 12:42:26,774 INFO    sentinelnet.tshark: tshark started: C:\Program Files\Wireshark\tshark.exe -i \Device\NPF_{EA47BDD4-7655-481A-9DB4-302E6BE389F6} -l -n -f tcp or udp -T fields -E separator=, -E occurrence=f -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst -e ip.proto -e tcp.srcport -e tcp.dstport -e udp.srcport -e udp.dstport -e frame.len -e tcp.flags -e tcp.window_size_value
+INFO:     Application shutdown complete.

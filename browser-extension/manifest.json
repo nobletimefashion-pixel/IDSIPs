@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "SentinelNet Verified Activity Connector",
+  "version": "0.1.0",
+  "description": "Opt-in active top-level site and media telemetry for a local SentinelNet instance.",
+  "permissions": ["tabs", "scripting", "storage", "alarms"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {"service_worker": "background.js"},
+  "options_page": "pair.html"
+}

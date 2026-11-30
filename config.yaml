@@ -1,0 +1,59 @@
+platform: auto
+capture:
+  interface: auto
+  tshark_path: tshark
+  capture_filter: tcp or udp
+  idle_timeout_s: 10
+  active_timeout_s: 60
+  monitored_subnet: 192.168.137.0/24
+  max_open_flows: 50000
+suricata:
+  eve_path: data/suricata/eve.json
+  stale_after_s: 120
+model:
+  type: random_forest
+  path: models/random_forest.pkl
+  meta_path: models/model_meta.json
+  benign_label: BENIGN
+thresholds:
+  alert: 0.6
+  isolate: 0.85
+policy:
+  min_flagged_flows: 3
+  window_s: 60
+response:
+  adapter: noop
+  dry_run: true
+  isolation_ttl_min: 30
+  topology: auto
+  whitelist:
+  - 10.0.0.1
+  - 10.0.0.2
+domain_block:
+  enabled: false
+  dns_listen: auto
+  upstream: 1.1.1.1
+  block_dot_doh: true
+directory:
+  provider: mock
+database:
+  path: data/sentinelnet.db
+  retention_days: 30
+server:
+  host: 127.0.0.1
+  port: 8080
+  api_token: ''
+notifications:
+  webhook_url: ''
+ui:
+  theme: light
+  native_window: true
+bootstrap:
+  enabled: true
+  auto_install_deps: true
+  auto_start: true
+  auto_install_tools: true
+  wireshark_url: ''
+  suricata_url: ''
+  rules_url: ''
+  assets: []

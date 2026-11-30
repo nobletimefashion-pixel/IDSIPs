@@ -1,0 +1,65 @@
+# Topology 1 - WINDOWS ADMIN captures LINUX CLIENT traffic
+#
+# Physical: Linux client (laptop/VM) plugged into the Windows PC's Ethernet
+# port; Windows ICS shares the WAN connection over that LAN adapter
+# (ICS default subnet 192.168.137.0/24, gateway 192.168.137.1).
+#
+# SentinelNet runs on the Windows PC, capturing the ICS adapter. Because the
+# client's traffic flows THROUGH the Windows host (NAT), the
+# windows_firewall adapter is genuinely effective here for client traffic -
+# set topology: inline (see docs/CROSS_OS_TOPOLOGIES.md for the dry-run vs
+# live verification steps).
+platform: windows
+capture:
+  # exact \Device\NPF_{GUID} or friendly name from: tshark -D
+  interface: auto
+  tshark_path: tshark          # resolved to %ProgramFiles%\Wireshark\tshark.exe
+  capture_filter: tcp or udp
+  idle_timeout_s: 10
+  active_timeout_s: 60
+  monitored_subnet: 192.168.137.0/24
+  max_open_flows: 50000
+suricata:
+  eve_path: data/suricata/eve.json
+  stale_after_s: 120
+model:
+  type: random_forest
+  path: models/random_forest.pkl
+  meta_path: models/model_meta.json
+  benign_label: BENIGN
+thresholds:
+  alert: 0.6
+  isolate: 0.85
+policy:
+  min_flagged_flows: 3
+  window_s: 60
+response:
+  adapter: windows_firewall
+  dry_run: true                # verified in docs; flip to false only on lab nets
+  isolation_ttl_min: 30
+  topology: inline             # ICS: the client routes through this PC
+  whitelist:
+  - 192.168.137.1              # the ICS gateway (this PC)
+directory:
+  provider: mock
+database:
+  path: data/sentinelnet.db
+  retention_days: 30
+server:
+  host: 127.0.0.1
+  port: 8080
+  api_token: ''
+notifications:
+  webhook_url: ''
+ui:
+  theme: hacker
+  native_window: true
+bootstrap:
+  enabled: true
+  auto_install_deps: true
+  auto_start: true
+  auto_install_tools: true
+  wireshark_url: ''
+  suricata_url: ''
+  rules_url: ''
+  assets: []

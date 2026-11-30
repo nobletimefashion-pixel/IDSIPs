@@ -1,0 +1,78 @@
+# Topology 3 - WINDOWS ADMIN PC hosts the MOBILE HOTSPOT (Wi-Fi)
+#
+# Physical: phones/laptops connect to the admin PC's "Mobile Hotspot"
+# (Settings -> Network -> Mobile Hotspot, or ICS on an Ethernet adapter).
+# The hotspot adapter gets 192.168.137.1/24 (default) and runs a mini-DHCP
+# server; every connected client routes its internet THROUGH this PC.
+#
+#   [phone/laptop] --Wi-Fi--> [Mobile Hotspot adapter] 192.168.137.1
+#        client 192.168.137.x        |
+#                               [WAN adapter] (internet)
+#
+# SentinelNet runs on the Windows PC and captures the HOTSPOT adapter (not
+# the WAN adapter). Because the client's traffic flows THROUGH this PC, the
+# windows_firewall adapter's inbound block genuinely cuts the client off -
+# topology: inline. `auto` verifies this by checking that this PC holds an
+# address in monitored_subnet (192.168.137.1).
+#
+# NOTE: this is different from using a PHONE's hotspot, where the phone is
+# the router and this PC is just another device on 192.168.47.x - in THAT
+# case isolation from this PC is advisory only (topology: passive).
+#
+# Setup: see docs/WINDOWS_CLIENT_CAPTURE.md ("Mobile Hotspot" section) and
+# docs/CROSS_OS_TOPOLOGIES.md. Find the adapter name with `tshark -D`
+# (the Mobile Hotspot / Wi-Fi Direct virtual adapter); interface: auto
+# prefers it over the WAN adapter.
+platform: windows
+capture:
+  interface: auto               # auto-picks the hotspot/AP virtual adapter
+  tshark_path: tshark           # resolved to %ProgramFiles%\Wireshark\tshark.exe
+  capture_filter: tcp or udp
+  idle_timeout_s: 10
+  active_timeout_s: 60
+  monitored_subnet: 192.168.137.0/24   # default Mobile Hotspot/ICS subnet
+  max_open_flows: 50000
+suricata:
+  eve_path: data/suricata/eve.json
+  stale_after_s: 120
+model:
+  type: random_forest
+  path: models/random_forest.pkl
+  meta_path: models/model_meta.json
+  benign_label: BENIGN
+thresholds:
+  alert: 0.6
+  isolate: 0.85
+policy:
+  min_flagged_flows: 3
+  window_s: 60
+response:
+  adapter: windows_firewall
+  dry_run: true                 # verify first; flip to false on a lab net only
+  isolation_ttl_min: 30
+  topology: inline              # the hotspot clients route through this PC
+  whitelist:
+  - 192.168.137.1               # the hotspot gateway (this PC) - never block it
+directory:
+  provider: mock
+database:
+  path: data/sentinelnet.db
+  retention_days: 30
+server:
+  host: 127.0.0.1
+  port: 8080
+  api_token: ''
+notifications:
+  webhook_url: ''
+ui:
+  theme: hacker
+  native_window: true
+bootstrap:
+  enabled: true
+  auto_install_deps: true
+  auto_start: true
+  auto_install_tools: true
+  wireshark_url: ''
+  suricata_url: ''
+  rules_url: ''
+  assets: []

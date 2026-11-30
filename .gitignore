@@ -32,7 +32,6 @@ __pycache__/
 *.log
 *.db*
 *.pcap
-*.pkl
 models/X_test.csv
 models/y_test.csv
 data/downloads/
@@ -42,4 +41,3 @@ data/suricata/stderr.txt
 data/suricata/stdout.txt
 lab/report.json
 config.yaml.bak
-data/suricata/rules/

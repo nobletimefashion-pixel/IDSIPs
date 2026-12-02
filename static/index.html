@@ -11,6 +11,8 @@ try {
   if (t === "hacker" || t === "light") document.documentElement.dataset.theme = t;
   else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches)
     document.documentElement.dataset.theme = "hacker";
+  if (localStorage.getItem("sentinelnet-sidebar") === "collapsed")
+    document.documentElement.classList.add("sidebar-collapsed");
 } catch (e) {}
 </script>
 <link rel="stylesheet" href="/app.css">
@@ -49,6 +51,10 @@ try {
   </div>
 
   <header>
+    <button id="sidebarToggle" class="side-toggle" type="button" aria-expanded="true"
+            aria-label="Collapse sidebar" title="Collapse sidebar">
+      <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
     <div class="head-titles">
       <h1 id="pageTitle">Security Overview</h1>
       <p id="pageSub">Live network anomaly detection</p>
@@ -86,6 +92,6 @@ try {
 </main>
 
 <script src="/vendor/chart.umd.js"></script>
-<script src="/app.js?v=18"></script>
+<script src="/app.js?v=19"></script>
 </body>
 </html>

@@ -125,8 +125,22 @@ button{font:inherit;cursor:pointer}
 input,select,textarea{font:inherit;color:inherit}
 
 /* ---------------------------------------------------------------- sidebar */
-aside{width:236px;background:var(--side-bg);color:var(--side-fg);display:flex;flex-direction:column;
-  padding:22px 14px;position:sticky;top:0;height:100vh;flex-shrink:0}
+aside{width:var(--sidebar-w,236px);background:var(--side-bg);color:var(--side-fg);display:flex;flex-direction:column;
+  padding:22px 14px;position:sticky;top:0;height:100vh;flex-shrink:0;transition:width .18s ease}
+/* manual collapse (persisted) - mirrors the <=1279px auto-collapse */
+html.sidebar-collapsed{--sidebar-w:70px}
+html.sidebar-collapsed aside{padding:22px 10px}
+html.sidebar-collapsed .brand span,
+html.sidebar-collapsed .nav-label,
+html.sidebar-collapsed a.item span{display:none}
+html.sidebar-collapsed .brand{justify-content:center;padding:0 0 22px}
+html.sidebar-collapsed a.item{justify-content:center;padding:12px 0}
+/* keep just the health dot when collapsed instead of hiding status entirely */
+html.sidebar-collapsed .status{padding:0;background:transparent;display:flex;justify-content:center}
+html.sidebar-collapsed .status b{margin:0}
+html.sidebar-collapsed .status b span:not(.dot),
+html.sidebar-collapsed .status>span,
+html.sidebar-collapsed .status br{display:none}
 .brand{display:flex;align-items:center;gap:10px;padding:0 10px 26px;color:var(--side-brand);
   font-weight:700;font-size:19px;letter-spacing:.2px}
 .brand .logo{width:34px;height:34px;border-radius:9px;background:var(--logo-grad);
@@ -176,6 +190,18 @@ header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
 }
 
 /* ------------------------------------------------------- theme toggle btn */
+.side-toggle{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);display:grid;place-items:center;flex-shrink:0;
+  transition:border-color .15s,background .15s}
+.side-toggle:hover{border-color:var(--blue);background:var(--btn-hover-bg)}
+.side-toggle svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round;transition:transform .18s ease}
+html.sidebar-collapsed .side-toggle svg{transform:rotate(180deg)}
+.side-toggle:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+@media (max-width:1279px){.side-toggle{display:none}}
+@media (prefers-reduced-motion:reduce){
+  aside,.side-toggle svg{transition:none}
+}
 .theme-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);
   background:var(--card);color:var(--ink);display:grid;place-items:center;flex-shrink:0;
   transition:box-shadow .15s,border-color .15s}
@@ -436,7 +462,7 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--blue);font-weig
 
 /* ============================================================== print */
 @media print{
-  aside,header .search,header .pill,header .theme-btn,#refreshBtn,#bellBtn,.pager{display:none !important}
+  aside,header .search,header .pill,header .theme-btn,#refreshBtn,#bellBtn,#sidebarToggle,.pager{display:none !important}
   body{background:#fff}
   main{max-width:none;padding:0}
   .card{break-inside:avoid;box-shadow:none;border:1px solid #ccc}

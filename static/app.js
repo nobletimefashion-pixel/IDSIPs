@@ -1862,6 +1862,28 @@ function copyable(text) {
     }, text });
 }
 
+/* ---------------------------------------------------- sidebar collapse */
+const SIDEBAR_KEY = "sentinelnet-sidebar";
+function applySidebar(collapsed, save) {
+  document.documentElement.classList.toggle("sidebar-collapsed", collapsed);
+  const b = $("#sidebarToggle");
+  if (b) {
+    const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    b.setAttribute("aria-expanded", String(!collapsed));
+    b.setAttribute("aria-label", label);
+    b.title = label;
+  }
+  if (save) {
+    try { localStorage.setItem(SIDEBAR_KEY, collapsed ? "collapsed" : "expanded"); }
+    catch (_) { /* private mode */ }
+  }
+}
+$("#sidebarToggle").addEventListener("click", () => {
+  applySidebar(!document.documentElement.classList.contains("sidebar-collapsed"), true);
+});
+/* sync the button state with the pre-paint class (set in index.html) */
+applySidebar(document.documentElement.classList.contains("sidebar-collapsed"), false);
+
 /* ------------------------------------------------------- range selector */
 const PREFS_KEY = "sentinelnet.prefs";
 function savePrefs() {

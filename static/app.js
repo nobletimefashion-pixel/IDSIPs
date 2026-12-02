@@ -1488,7 +1488,7 @@ async function pageSimulate() {
         } },
         h("span", { class: "sim-scen-name", text: label }),
         h("span", { class: "sim-scen-desc", text: desc }))));
-  root.appendChild(senarioCards);
+  root.appendChild(scenarioCards);
 
   const scoreIn = h("input", { type: "number", class: "sim-score",
     min: "0", max: "1", step: "0.05", placeholder: "model",

@@ -123,6 +123,7 @@ def test_eve_readability_unreadable(tmp_path, monkeypatch):
     eve.write_text("{}", encoding="utf-8")
     if os.geteuid() == 0:  # root bypasses mode bits; force the os.access branch
         monkeypatch.setattr("backend.discovery.os.access", lambda p, m: False)
+        ok, reason = discovery.eve_readability(eve)
     else:
         eve.chmod(0o000)
         try:

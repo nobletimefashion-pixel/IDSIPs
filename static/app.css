@@ -442,3 +442,19 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--blue);font-weig
   .card{break-inside:avoid;box-shadow:none;border:1px solid #ccc}
   .table-wrap{overflow:visible}
 }
+
+/* ===== review fixes ===== */
+td .row-actions{flex-wrap:nowrap;white-space:nowrap}
+td.mono,.mono{white-space:nowrap}
+.status .reason{overflow-wrap:anywhere}
+@media (max-width:700px){
+  main{padding:14px 12px}
+  .form-row{flex-wrap:wrap}
+  .form-row input[type=number],.form-row input[type=text],.form-row input[type=password],.form-row select{width:100%;max-width:100%}
+  .blocklist-form input[type=text]{min-width:0;flex:1 1 100%}
+  .kpi-mini{grid-template-columns:repeat(2,1fr)!important}
+  .search{order:5}
+  .banner{flex-wrap:wrap}
+}
+@media (prefers-reduced-motion:reduce){.skeleton{animation:none}}
+.chart{overflow:hidden}

@@ -45,6 +45,9 @@ const state = {
   showBackground: false,
   siteFilter: "",
   siteBackground: false,
+  tables: {},
+  unreadIncidents: 0,
+  paletteIndex: [],
 };
 
 const fmtBytes = (mb) => {
@@ -120,7 +123,8 @@ $("#bannerRetry").addEventListener("click", () => { hideBanner(); render(); });
 let toastTimer = null;
 function toast(msg, isErr) {
   $$(".toast").forEach((t) => t.remove());
-  const t = h("div", { class: "toast" + (isErr ? " err" : ""), text: msg });
+  const t = h("div", { class: "toast" + (isErr ? " err" : ""), text: msg,
+    role: "status", "aria-live": "polite" });
   document.body.appendChild(t);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), 4000);
@@ -131,6 +135,12 @@ const charts = {};
 function setChart(id, config) {
   const canvas = document.getElementById(id);
   if (!canvas || typeof Chart === "undefined") return;
+  // canvas is opaque to assistive tech - expose a text name from the card title
+  const card = canvas.closest(".card");
+  const title = card && card.querySelector("h3");
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label",
+    (title ? title.textContent.trim() : "chart") + " (chart)");
   if (charts[id]) charts[id].destroy();
   charts[id] = new Chart(canvas.getContext("2d"), config);
 }
@@ -225,6 +235,162 @@ function miniKpi(label, value) {
       h("div", { class: "lab", text: label }),
       h("div", { class: "val", text: value })));
 }
+
+/* ============================================ sortable + paginated tables */
+const tableRefresh = {};
+function refreshTable(id) {
+  const fn = tableRefresh[id];
+  const host = document.getElementById(id + "Host");
+  if (fn && host) { host.innerHTML = ""; host.appendChild(fn()); }
+}
+function compareRows(a, b, col, dir) {
+  const va = col.value ? col.value(a) : a[col.key];
+  const vb = col.value ? col.value(b) : b[col.key];
+  if (va === vb) return 0;
+  if (va === null || va === undefined || va === "") return 1;
+  if (vb === null || vb === undefined || vb === "") return -1;
+  const r = (typeof va === "number" && typeof vb === "number")
+    ? va - vb : String(va).localeCompare(String(vb), undefined, { numeric: true });
+  return dir === "asc" ? r : -r;
+}
+/* columns: [{key,label,cls?,render?,value?,sortable?}] */
+function dataTable({ id, columns, rows = [], pageSize = 25, emptyText = "No data" }) {
+  const build = () => {
+    state.tables = state.tables || {};
+    const st = state.tables[id] || (state.tables[id] = { sort: null, page: 0 });
+    const col = st.sort ? columns.find((c) => c.key === st.sort.key) : null;
+    const sorted = st.sort && col
+      ? rows.slice().sort((a, b) => compareRows(a, b, col, st.sort.dir)) : rows;
+    const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
+    if (st.page > pages - 1) st.page = pages - 1;
+    if (st.page < 0) st.page = 0;
+    const start = st.page * pageSize;
+    const view = sorted.slice(start, start + pageSize);
+
+    const headRow = h("tr", {}, columns.map((c) => {
+      const active = !!st.sort && st.sort.key === c.key;
+      const sortable = c.sortable !== false;
+      return h("th", {
+        "aria-sort": active ? (st.sort.dir === "asc" ? "ascending" : "descending") : "none",
+        class: (c.cls || "") + (sortable ? " sortable" : ""),
+        onclick: sortable ? () => {
+          st.sort = { key: c.key, dir: active && st.sort.dir === "asc" ? "desc" : "asc" };
+          st.page = 0;
+          refreshTable(id);
+        } : null,
+        text: c.label + (active ? (st.sort.dir === "asc" ? " ▲" : " ▼") : ""),
+      });
+    }));
+
+    const bodyRows = view.length
+      ? view.map((r) => h("tr", { dataset: { search: r.__search || "" } },
+          columns.map((c) => h("td", { class: c.cls || "" },
+            c.render ? c.render(r) : (r[c.key] ?? "–")))))
+      : [h("tr", {}, h("td", { colspan: columns.length }, emptyState(emptyText)))];
+
+    const table = h("table", { id },
+      h("thead", {}, headRow), h("tbody", {}, bodyRows));
+
+    const pager = pages > 1
+      ? h("div", { class: "pager" },
+          h("span", { class: "flat",
+            text: `Showing ${start + 1}–${Math.min(start + pageSize, sorted.length)} of ${sorted.length}` }),
+          h("div", { class: "row-actions" },
+            h("button", { class: "btn mini", text: "Prev",
+              disabled: st.page === 0 ? true : null,
+              onclick: () => { st.page--; refreshTable(id); } }),
+            h("button", { class: "btn mini", text: "Next",
+              disabled: st.page >= pages - 1 ? true : null,
+              onclick: () => { st.page++; refreshTable(id); } })))
+      : null;
+
+    return h("div", { id: id + "Host" }, h("div", { class: "table-wrap" }, table), pager);
+  };
+  tableRefresh[id] = build;
+  return build();
+}
+
+/* ================================================== command palette (⌘K) */
+const PALETTE_KEY = "sentinelnet.palette";
+function paletteItems() {
+  const pages = Object.entries(pageMeta).map(([k, v]) => ({
+    kind: "page", label: v.title, hint: v.sub, go: () => { location.hash = "#/" + k; },
+  }));
+  const extra = (state.paletteIndex || []).map((e) => ({
+    kind: e.kind, label: e.label, hint: e.hint, go: e.go,
+  }));
+  return [...pages, ...extra];
+}
+function openPalette() {
+  let host = $("#palette");
+  if (!host) {
+    host = h("div", { id: "palette", class: "palette hidden", role: "dialog",
+      "aria-modal": "true", "aria-label": "Command palette" });
+    document.body.appendChild(host);
+  }
+  const input = h("input", { type: "search", placeholder: "Search pages, clients, domains…",
+    "aria-label": "Command palette search", autocomplete: "off" });
+  const list = h("div", { class: "palette-list", role: "listbox" });
+  const renderList = () => {
+    const q = input.value.trim().toLowerCase();
+    const items = paletteItems().filter((i) => !q
+      || (i.label + " " + (i.hint || "")).toLowerCase().includes(q)).slice(0, 12);
+    list.innerHTML = "";
+    if (!items.length) { list.appendChild(emptyState("No matches")); return; }
+    items.forEach((it, i) => {
+      list.appendChild(h("button", { class: "palette-item", role: "option",
+        onclick: () => { closePalette(); it.go(); } },
+        h("span", { class: "tag t-blu", text: it.kind }),
+        h("span", { text: it.label }),
+        it.hint ? h("span", { class: "flat", text: it.hint }) : null));
+    });
+    list.firstChild && list.firstChild.focus();
+  };
+  input.addEventListener("input", renderList);
+  host.innerHTML = "";
+  host.appendChild(h("div", { class: "palette-box" },
+    h("div", { class: "palette-head" },
+      h("strong", { text: "Jump to…" }),
+      h("button", { class: "btn mini", text: "Esc", onclick: closePalette })),
+    input, list));
+  host.classList.remove("hidden");
+  input.focus();
+  renderList();
+  host.onkeydown = (e) => { if (e.key === "Escape") closePalette(); };
+}
+function closePalette() { const p = $("#palette"); if (p) p.classList.add("hidden"); }
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault(); openPalette();
+  } else if (e.key === "Escape") {
+    closePalette();
+  }
+});
+
+/* =============================================== live incident bell + strip */
+function refreshBell() {
+  const bell = $("#bellBtn");
+  if (!bell) return;
+  const n = Number(state.unreadIncidents || 0);
+  bell.classList.toggle("has", n > 0);
+  const b = $("#bellBadge");
+  if (b) { b.textContent = n > 99 ? "99+" : String(n); b.classList.toggle("hidden", n === 0); }
+}
+function attentionStrip(incidents) {
+  const awaiting = incidents.filter((i) => i.status === "awaiting_approval").length;
+  const isolated = incidents.filter((i) => i.status === "isolated").length;
+  if (!awaiting && !isolated) return null;
+  const parts = [];
+  if (awaiting) parts.push(`${awaiting} awaiting approval`);
+  if (isolated) parts.push(`${isolated} isolated`);
+  return h("div", { class: "attention", id: "attentionStrip" },
+    h("span", { class: "dot down" }),
+    h("strong", { text: "Needs attention: " }),
+    h("span", { text: parts.join(" · ") }),
+    h("button", { class: "btn mini", text: "Review",
+      onclick: () => { location.hash = "#/dashboard"; } }));
+}
+
 /* A wide table must live in a horizontal scroll container, otherwise it
    forces the whole page sideways on narrow screens. Idempotent: tables that
    are already wrapped (or built via sitesTable/blocksBody) are left alone. */
@@ -425,6 +591,25 @@ async function pageDashboard() {
   if (incidents.status === "fulfilled") renderIncidents(incidentsBody, incidents.value.items || []);
   else incidentsBody.replaceWith(emptyState("Incidents unavailable"));
   if (ad.status === "fulfilled") renderAd("cAD", ad.value);
+
+  // live incident bell + "needs attention" strip
+  const incItems = incidents.status === "fulfilled" ? (incidents.value.items || []) : [];
+  const unread = incItems.filter((i) => i.status === "awaiting_approval").length;
+  state.unreadIncidents = unread;
+  refreshBell();
+  const strip = attentionStrip(incItems);
+  if (strip) {
+    const existing = $("#attentionStrip");
+    if (existing) existing.replaceWith(strip);
+    else $("#view").prepend(strip);
+  } else {
+    const existing = $("#attentionStrip");
+    if (existing) existing.remove();
+  }
+  indexPalette(incItems.map((i) => ({
+    kind: "incident", label: `${i.src_ip} · ${i.pattern || "incident"}`,
+    hint: i.status, go: () => { location.hash = "#/dashboard"; },
+  })));
   touchUpdated();
 }
 
@@ -624,12 +809,7 @@ function renderAd(id, data) {
 function renderIncidents(container, items) {
   container.innerHTML = "";
   if (!items.length) { container.appendChild(emptyState("No incidents in this range")); return; }
-  const table = h("table", {},
-    h("thead", {}, h("tr", {}, ["Time", "Source", "Pattern", "Related domains", "Score", "Status", "Action"]
-      .map((t) => h("th", { text: t })))),
-    h("tbody", {}));
-  const tb = table.querySelector("tbody");
-  for (const inc of items) {
+  const rows = items.map((inc) => {
     const actions = h("div", { class: "row-actions" });
     if (inc.status === "awaiting_approval") {
       actions.appendChild(h("button", { class: "btn primary", text: "Approve",
@@ -649,18 +829,24 @@ function renderIncidents(container, items) {
         onclick: (e) => blockDomain(d, "all", e.target) }));
     }
     if (!(inc.related_domains || []).length) domCell.appendChild(h("span", { class: "flat", text: "–" }));
-    const row = h("tr", { dataset: { search: [inc.src_ip, inc.pattern, inc.status, (inc.related_domains || []).join(" ")].join(" ").toLowerCase() } },
-      h("td", { class: "mono", text: fmtClock(inc.ts) }),
-      h("td", { class: "mono", text: inc.src_ip }),
-      h("td", { text: inc.pattern || "–" }),
-      h("td", {}, domCell),
-      h("td", {}, scoreBar(inc.max_score)),
-      h("td", {}, tagForStatus(inc.status)),
-      h("td", {}, actions));
-    tb.appendChild(row);
-  }
-  container.appendChild(table);
-  wrapTables(container);
+    return {
+      __search: [inc.src_ip, inc.pattern, inc.status, (inc.related_domains || []).join(" ")].join(" ").toLowerCase(),
+      ts: inc.ts, src_ip: inc.src_ip, pattern: inc.pattern || "–",
+      max_score: inc.max_score, status: inc.status, domCell, actions,
+    };
+  });
+  container.appendChild(dataTable({
+    id: "incidentsTable", rows, pageSize: 12, emptyText: "No incidents in this range",
+    columns: [
+      { key: "ts", label: "Time", cls: "mono", value: (r) => r.ts, render: (r) => fmtClock(r.ts) },
+      { key: "src_ip", label: "Source", cls: "mono", value: (r) => r.src_ip, render: (r) => copyable(r.src_ip) },
+      { key: "pattern", label: "Pattern", value: (r) => r.pattern },
+      { key: "dom", label: "Related domains", sortable: false, render: (r) => r.domCell },
+      { key: "max_score", label: "Score", value: (r) => Number(r.max_score) || 0, render: (r) => scoreBar(r.max_score) },
+      { key: "status", label: "Status", value: (r) => r.status, render: (r) => tagForStatus(r.status) },
+      { key: "actions", label: "Action", sortable: false, render: (r) => r.actions },
+    ],
+  }));
   applySearch();
 }
 
@@ -812,27 +998,29 @@ async function pageUsers() {
         onclick: (e) => isolateClient(u.ip, e.target) }));
     }
     const os = u.device ? (OS_LABEL[u.device] || u.device) : "Unknown";
-    return h("tr", {
-      dataset: { search: [u.user, u.ip, u.hostname, os].filter(Boolean).join(" ").toLowerCase() },
-    },
-      h("td", { text: u.user || "–" }),
-      h("td", { class: "mono", text: u.ip || "–" }),
-      h("td", {}, h("span", { class: u.device ? "tag t-blu" : "tag t-gry", text: os })),
-      h("td", {}, act));
+    return {
+      __search: [u.user, u.ip, u.hostname, os].filter(Boolean).join(" ").toLowerCase(),
+      user: u.user || "–", ip: u.ip || "–", os, device: u.device, act,
+    };
   });
 
-  const table = h("table", {},
-    h("thead", {}, h("tr", {}, ["User", "IP address", "Detected OS", "Action"]
-      .map((t) => h("th", { text: t })))),
-    h("tbody", {}, rows.length ? rows : [h("tr", {}, h("td", { colspan: "4" },
-      emptyState("No users connected")))]));
+  const table = dataTable({
+    id: "usersTable", rows, pageSize: 25, emptyText: "No users connected",
+    columns: [
+      { key: "user", label: "User", value: (r) => r.user },
+      { key: "ip", label: "IP address", cls: "mono", value: (r) => r.ip,
+        render: (r) => copyable(r.ip) },
+      { key: "os", label: "Detected OS", value: (r) => r.os,
+        render: (r) => h("span", { class: r.device ? "tag t-blu" : "tag t-gry", text: r.os }) },
+      { key: "act", label: "Action", sortable: false, render: (r) => r.act },
+    ],
+  });
 
   const subtitle = adConnected
     ? `${items.length} connected directory user${items.length === 1 ? "" : "s"}`
     : (netClients
         ? `${items.length} client${items.length === 1 ? "" : "s"} connected to the monitored network`
         : "Only the account running this service is connected");
-  const tableWrap = h("div", { class: "table-wrap" }, table);
   const liveWarn = (state.health && state.health.dry_run === false)
     ? h("div", { class: "warn-box" },
         h("strong", { text: "LIVE isolation is enabled. " }),
@@ -840,7 +1028,11 @@ async function pageUsers() {
           + "firewall adapter. Only isolate devices on networks you own." }))
     : null;
   root.appendChild(card("Connected users", null,
-    h("div", {}, liveWarn, tableWrap), subtitle));
+    h("div", {}, liveWarn, table), subtitle));
+  indexPalette(items.map((u) => ({
+    kind: "client", label: u.ip, hint: u.user || u.hostname || "",
+    go: () => { state.siteFilter = u.ip; location.hash = "#/traffic"; },
+  })));
   applySearch();
   touchUpdated();
 }
@@ -881,7 +1073,7 @@ async function pageTraffic() {
   const siteItems = sites.status === "fulfilled" ? (sites.value.items || []) : [];
   const blockItems = blocks.status === "fulfilled" ? (blocks.value.items || []) : [];
   const sitesCard = card("Websites visited by clients", null,
-    h("div", { id: "sitesSlot" }, sitesBody(siteItems, "")),
+    h("div", { id: "sitesSlot" }, sitesBody(siteItems, state.siteFilter || "")),
     "Sites grouped from DNS/TLS SNI - domain names only; not verified visits");
   const blocksCard = card("Blocklist", null,
     h("div", { id: "blocklistSlot" }, blocksBody(blockItems, clientsFrom(siteItems))),
@@ -1019,6 +1211,7 @@ function sitesBody(items, filter) {
   bgToggle.checked = !!state.siteBackground;
   bgToggle.addEventListener("change", () => {
     state.siteBackground = bgToggle.checked;
+    savePrefs();
     refreshTrafficSlots();
   });
   const wrap = h("div", {},
@@ -1061,25 +1254,28 @@ function sitesTable(items, filter) {
             h("div", { class: "sub-dom-list" },
               subs.map((d) => h("span", { class: "tag t-gry", text: d }))))
         : null);
-    return h("tr", {
-      dataset: { client: s.src_ip,
-        search: [s.src_ip, s.mac, s.domain, s.source, ...(subs || [])].filter(Boolean).join(" ").toLowerCase() },
-    },
-      h("td", {}, siteCell),
-      h("td", {},
-        h("div", { class: "mono", text: s.src_ip }),
-        s.mac ? h("div", { class: "flat", style: "font-size:11.5px", text: s.mac }) : null),
-      h("td", {}, h("span", { class: "tag " + (EVIDENCE_TAG[s.source] || "t-gry"),
-        text: EVIDENCE_LABEL[s.source] || s.source || "packet" })),
-      h("td", { text: fmtInt(s.hits) }),
-      h("td", { text: fmtDateTime(s.last_seen) }),
-      h("td", {}, status));
+    const clientCell = h("div", {},
+      h("div", { class: "mono", text: s.src_ip }),
+      s.mac ? h("div", { class: "flat", style: "font-size:11.5px", text: s.mac }) : null);
+    const evidenceCell = h("span", { class: "tag " + (EVIDENCE_TAG[s.source] || "t-gry"),
+      text: EVIDENCE_LABEL[s.source] || s.source || "packet" });
+    return {
+      __search: [s.src_ip, s.mac, s.domain, s.source, ...(subs || [])].filter(Boolean).join(" ").toLowerCase(),
+      domain: s.domain, src_ip: s.src_ip, mac: s.mac, source: s.source,
+      hits: s.hits, last_seen: s.last_seen, siteCell, clientCell, evidenceCell, status,
+    };
   });
-  return h("div", { class: "table-wrap" },
-    h("table", { id: "sitesTable" },
-      h("thead", {}, h("tr", {}, ["Site", "Client", "Evidence", "Hits", "Last seen", "Status"]
-        .map((t) => h("th", { text: t })))),
-      h("tbody", {}, rows)));
+  return dataTable({
+    id: "sitesTable", rows, pageSize: 25, emptyText: "No sites captured yet",
+    columns: [
+      { key: "domain", label: "Site", value: (r) => r.domain, render: (r) => r.siteCell },
+      { key: "src_ip", label: "Client", value: (r) => r.src_ip, render: (r) => r.clientCell },
+      { key: "source", label: "Evidence", value: (r) => r.source, render: (r) => r.evidenceCell },
+      { key: "hits", label: "Hits", value: (r) => Number(r.hits) || 0, render: (r) => fmtInt(r.hits) },
+      { key: "last_seen", label: "Last seen", value: (r) => r.last_seen || 0, render: (r) => fmtDateTime(r.last_seen) },
+      { key: "status", label: "Status", sortable: false, render: (r) => r.status },
+    ],
+  });
 }
 
 /* Body of the Blocklist card: add form + entries with delete buttons. */
@@ -1171,7 +1367,11 @@ function talkersTable(items) {
   if (!items.length) return emptyState("No traffic yet");
   return h("table", {},
     h("thead", {}, h("tr", {}, ["Host", "Inbound MB", "Outbound MB", "Flows"].map((t) => h("th", { text: t })))),
-    h("tbody", {}, items.map((t) => h("tr", { dataset: { search: String(t.ip).toLowerCase() } },
+    h("tbody", {}, items.map((t) => h("tr", {
+      dataset: { search: String(t.ip).toLowerCase() },
+      title: "Filter websites by this client",
+      onclick: () => { state.siteFilter = String(t.ip); location.hash = "#/traffic"; },
+    },
       h("td", { class: "mono", text: t.ip }),
       h("td", { text: (t.inbound_mb ?? 0).toFixed(1) }),
       h("td", { text: (t.outbound_mb ?? 0).toFixed(1) }),
@@ -1643,15 +1843,65 @@ $("#search").addEventListener("input", (e) => {
   state.search = e.target.value;
   applySearch();
 });
+$("#bellBtn").addEventListener("click", () => { location.hash = "#/dashboard"; });
+
+/* build the command-palette index from whatever the current page loaded */
+function indexPalette(entries) {
+  state.paletteIndex = entries
+    .filter((e) => e && e.label)
+    .map((e) => ({ kind: e.kind || "item", label: String(e.label),
+      hint: e.hint || "", go: e.go || (() => {}) }));
+}
+
+/* copy an IP / domain to the clipboard when its cell is clicked */
+function copyable(text) {
+  return h("span", { class: "copyable mono", title: "Click to copy",
+    onclick: () => {
+      navigator.clipboard && navigator.clipboard.writeText(text)
+        .then(() => toast("Copied: " + text)).catch(() => {});
+    }, text });
+}
 
 /* ------------------------------------------------------- range selector */
+const PREFS_KEY = "sentinelnet.prefs";
+function savePrefs() {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      range: state.range, siteFilter: state.siteFilter,
+      siteBackground: state.siteBackground, showBackground: state.showBackground,
+    }));
+  } catch (_) { /* private mode */ }
+}
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+    if (["1h", "6h", "24h", "7d"].includes(p.range)) state.range = p.range;
+    if (typeof p.siteFilter === "string") state.siteFilter = p.siteFilter;
+    if (typeof p.siteBackground === "boolean") state.siteBackground = p.siteBackground;
+    if (typeof p.showBackground === "boolean") state.showBackground = p.showBackground;
+    $("#rangeSel").value = state.range;
+    $("#bgToggle").checked = state.showBackground;
+  } catch (_) { /* ignore */ }
+}
+loadPrefs();
+/* icon-only sidebar (<1279px) still needs an accessible name */
+$$("aside a.item").forEach((a) => {
+  const label = a.querySelector("span");
+  if (label) {
+    const t = label.textContent.trim();
+    a.setAttribute("aria-label", t);
+    a.title = t;
+  }
+});
 $("#rangeSel").addEventListener("change", (e) => {
   state.range = e.target.value;
+  savePrefs();
   render();
 });
 $("#refreshBtn").addEventListener("click", () => render());
 $("#bgToggle").addEventListener("change", (e) => {
   state.showBackground = e.target.checked;
+  savePrefs();
   render();
 });
 

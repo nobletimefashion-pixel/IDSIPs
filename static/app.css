@@ -394,3 +394,51 @@ tr:last-child td{border-bottom:0}
   header{flex-wrap:wrap}
   .search{margin-left:0;order:3;width:100%}
 }
+
+/* ============================================== sortable / paged tables */
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover{color:var(--blue)}
+th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--blue);font-weight:600}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin-top:10px;font-size:12px;flex-wrap:wrap}
+.copyable{cursor:pointer;border-bottom:1px dotted var(--line)}
+.copyable:hover{color:var(--blue);border-bottom-color:var(--blue)}
+
+/* ======================================================= command palette */
+.palette{position:fixed;inset:0;z-index:80;background:rgba(10,26,63,.45);
+  display:flex;align-items:flex-start;justify-content:center;padding-top:12vh}
+.palette-box{width:min(560px,92vw);background:var(--card);border:1px solid var(--line);
+  border-radius:14px;box-shadow:0 24px 60px rgba(10,26,63,.35);overflow:hidden}
+.palette-head{display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px;border-bottom:1px solid var(--line)}
+.palette-box input{width:100%;border:0;outline:0;background:transparent;color:var(--ink);
+  font-size:15px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.palette-list{max-height:52vh;overflow-y:auto;padding:6px}
+.palette-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;
+  background:transparent;border:0;border-radius:8px;padding:9px 12px;font-size:13.5px;color:var(--ink)}
+.palette-item:hover,.palette-item:focus{background:var(--row-hover);outline:none}
+.palette-item .flat{margin-left:auto;font-size:11.5px}
+
+/* ================================================== incident bell + strip */
+.theme-btn{position:relative}
+.theme-btn .badge{position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;
+  padding:0 4px;border-radius:9px;background:var(--red);color:#fff;font-size:10px;
+  font-weight:700;display:grid;place-items:center;line-height:1}
+.attention{display:flex;align-items:center;gap:10px;background:var(--box-danger-bg);
+  border:1px solid var(--box-danger-line);color:var(--box-danger-fg);
+  border-radius:12px;padding:10px 14px;margin-bottom:16px;font-size:13px;flex-wrap:wrap}
+.attention .btn{margin-left:auto}
+
+/* ============================================================ a11y / focus */
+:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;border-radius:6px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* ============================================================== print */
+@media print{
+  aside,header .search,header .pill,header .theme-btn,#refreshBtn,#bellBtn,.pager{display:none !important}
+  body{background:#fff}
+  main{max-width:none;padding:0}
+  .card{break-inside:avoid;box-shadow:none;border:1px solid #ccc}
+  .table-wrap{overflow:visible}
+}

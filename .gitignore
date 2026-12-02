@@ -1,39 +1,15 @@
+# ---------------------------------------------------------------- Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.venv/
+.rehan/
+
+# ------------------------------------------------- runtime data and logs
 *.log
 *.db
-*.pcap
-data/suricata/stderr.txt
-data/suricata/stdout.txt
-lab/report.json
-__pycache__/
-*.py[cod]
-*.log
-*.db
-*.pcap
-data/suricata/stderr.txt
-data/suricata/stdout.txt
-lab/report.json
-models/*.pkl
-models/X_test.csv
-models/y_test.csv
-__pycache__/
-*.py[cod]
-*.log
-*.db
-*.pcap
-data/suricata/stderr.txt
-data/suricata/stdout.txt
-lab/report.json
-models/*.pkl
-models/X_test.csv
-__pycache__/
-*.py[cod]
-*.log
 *.db*
 *.pcap
-models/X_test.csv
-models/y_test.csv
 data/downloads/
 data/suricata/eve.json
 data/suricata/stats.log
@@ -41,3 +17,13 @@ data/suricata/stderr.txt
 data/suricata/stdout.txt
 lab/report.json
 config.yaml.bak
+
+# ------------------------------------------------------------- ML models
+# Model binaries are large and stored via Git LFS (see .gitattributes).
+# Everything under models/*.pkl is ignored EXCEPT the two files that are
+# required at runtime - they must ship with the repo.
+models/*.pkl
+!models/random_forest.pkl
+!models/label_encoder.pkl
+models/X_test.csv
+models/y_test.csv

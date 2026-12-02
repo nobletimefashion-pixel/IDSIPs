@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 .rehan/
+.sentinelnet/
 
 # ------------------------------------------------- runtime data and logs
 *.log

@@ -558,3 +558,106 @@ def test_sensors_phase_patches_local_template(tmp_path, monkeypatch):
     warns = [e["msg"] for e in rec.events
              if e["type"] == "log" and e.get("level") == "warn"]
     assert not any("not found" in w and "interface" in w for w in warns)
+
+
+# ------------------------------------------------- fast path / state file
+def test_run_setup_writes_state_and_fast_paths_unchanged(tmp_path):
+    cfg = write_config(tmp_path)
+    rec1 = Recorder()
+    r1 = run_setup(cfg, emit=rec1, auto_install_deps=False)
+    assert r1.ok
+    state = tmp_path / ".sentinelnet" / "setup-state.json"
+    assert state.exists()
+
+    rec2 = Recorder()
+    r2 = run_setup(cfg, emit=rec2, auto_install_deps=False)
+    assert r2.ok
+    # cached run executes no phases and still ends at 100%
+    assert rec2.phases == []
+    assert rec2.overall and rec2.overall[-1] == 1.0
+    assert rec2.events[-1]["type"] == "done" and rec2.events[-1]["ok"]
+
+
+def test_run_setup_force_reruns_every_phase(tmp_path):
+    cfg = write_config(tmp_path)
+    run_setup(cfg, emit=Recorder(), auto_install_deps=False)
+    rec = Recorder()
+    r = run_setup(cfg, emit=rec, auto_install_deps=False, force=True)
+    assert r.ok
+    assert [p for p, _, _ in rec.phases] == [p.key for p in PHASES]
+
+
+def test_run_setup_state_invalidated_by_config_change(tmp_path):
+    cfg = write_config(tmp_path)
+    run_setup(cfg, emit=Recorder(), auto_install_deps=False)
+    # a real setting change (not a comment) must invalidate the cache
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace(
+        "10.9.0.0/24", "10.9.1.0/24"), encoding="utf-8")
+    rec = Recorder()
+    run_setup(cfg, emit=rec, auto_install_deps=False)
+    assert [p for p, _, _ in rec.phases] == [p.key for p in PHASES]
+
+
+# --------------------------------------------------------- download retry
+def test_download_file_retries_then_succeeds(tmp_path, monkeypatch):
+    import backend.bootstrap as B
+
+    calls = {"n": 0}
+
+    class FakeResp:
+        def __init__(self, data: bytes):
+            self._d = data
+            self.headers = {"Content-Length": str(len(data))}
+
+        def read(self, n: int = -1) -> bytes:
+            d, self._d = self._d, b""
+            return d
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise OSError("transient")
+        return FakeResp(b"payload")
+
+    monkeypatch.setattr(B.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(B.time, "sleep", lambda *_: None)
+
+    dest = tmp_path / "a.bin"
+    ctx = make_ctx(tmp_path, write_config(tmp_path))
+    B.download_file("http://example.invalid/a", dest, ctx, 0.0, 1.0, retries=3)
+
+    assert dest.read_bytes() == b"payload"
+    assert calls["n"] == 3
+
+
+def test_download_file_gives_up_after_retries(tmp_path, monkeypatch):
+    import backend.bootstrap as B
+
+    def fake_urlopen(req, timeout=0):
+        raise OSError("always down")
+
+    monkeypatch.setattr(B.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(B.time, "sleep", lambda *_: None)
+
+    ctx = make_ctx(tmp_path, write_config(tmp_path))
+    with pytest.raises(SetupFailure):
+        B.download_file("http://example.invalid/a", tmp_path / "a.bin",
+                        ctx, 0.0, 1.0, retries=2)
+    assert not (tmp_path / "a.bin").exists()
+    assert not (tmp_path / "a.bin.part").exists()
+
+
+# --------------------------------------------------------- skip-checks flag
+def test_skip_checks_skips_preflight_probes(tmp_path):
+    cfg = write_config(tmp_path)
+    rec = Recorder()
+    run_setup(cfg, emit=rec, auto_install_deps=False, skip_checks=True)
+    msgs = [e["msg"] for e in rec.events if e["type"] == "log"]
+    assert any("preflight probes skipped" in m for m in msgs)
+    assert not any("numpy/scikit-learn import ok" in m for m in msgs)

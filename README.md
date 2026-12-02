@@ -164,6 +164,33 @@ are **not** shipped (large, optional). They are only needed if you switch
 .venv/bin/python simulate.py cleanup
 ```
 
+## Bootstrapper
+
+`bootstrap.py` prepares the environment (preflight → config → dependencies →
+assets → sensors → database → model) and then launches the dashboard.
+
+```bash
+.venv/bin/python bootstrap.py                 # setup + launch (splash window)
+.venv/bin/python bootstrap.py --console       # text mode
+.venv/bin/python bootstrap.py --setup-only    # prepare, do not launch
+.venv/bin/python bootstrap.py --json          # machine-readable report
+.venv/bin/python bootstrap.py --force         # ignore the cache, re-verify all
+.venv/bin/python bootstrap.py --skip-checks   # skip native-import / capture probes
+```
+
+- **Fast warm start** — the resolved inputs are fingerprinted into
+  `.sentinelnet/setup-state.json`. When nothing changed, the next launch skips
+  every phase and goes straight to the app (~10 s cold → <1 s warm).
+- **Preflight probes** — imports `numpy`/`scikit-learn` and runs `tshark -D`, so
+  a broken interpreter or missing capture permission is reported up front with
+  the exact fix instead of crashing later.
+- **Model pre-warm** — the 172 MB model is loaded during setup (with progress),
+  so the window does not freeze after the splash closes; staleness and sklearn
+  version mismatches are flagged.
+- **Resilient downloads** — asset fetches run concurrently and retry with
+  backoff, resuming a partial `.part` file.
+- **Logs** — every step is appended to `.sentinelnet/bootstrap.log`.
+
 ---
 
 ## Troubleshooting

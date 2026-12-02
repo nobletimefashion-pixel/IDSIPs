@@ -96,7 +96,10 @@ class ConsoleUI:
             if pct != self._last_pct:
                 self._last_pct = pct
                 msg = ev.get("message") or ev.get("phase", "")
-                print(f"\r{bar_text(ev['overall'])} {msg:<34.34}", end="", flush=True)
+                eta = ev.get("eta")
+                eta_txt = f"  ~{eta:.0f}s left" if eta else ""
+                print(f"\r{bar_text(ev['overall'])} {msg:<30.30}{eta_txt}",
+                      end="", flush=True)
         elif kind == "phase":
             st, title, detail = ev["status"], ev["phase"], ev.get("detail", "")
             marks = {"start": "[ .. ]", "ok": "[ OK ]", "fail": "[FAIL]",
@@ -494,7 +497,8 @@ class SplashApp:
         report = run_setup(cfg, emit=self.q.put, cancel=self.cancel,
                            auto_install_deps=self.args.install_deps,
                            auto_install_tools=self.args.install_tools,
-                           base=BASE, overall_cap=0.95)
+                           base=BASE, overall_cap=0.95,
+                           force=getattr(self.args, "force", False))
         if report.ok and not self.args.setup_only and not self.cancel.is_set():
             self._launch(cfg)
         else:
@@ -752,6 +756,16 @@ def main() -> int:
     parser.add_argument("--no-install-tools", dest="install_tools",
                         action="store_false", default=None,
                         help="never download/install tshark, Suricata or rules")
+    parser.add_argument("--force", action="store_true",
+                        help="ignore a valid cached setup and re-run every phase")
+    parser.add_argument("--quick", action="store_true",
+                        help="use the cached setup when inputs are unchanged "
+                             "(default behaviour; kept for explicitness)")
+    parser.add_argument("--skip-checks", action="store_true",
+                        help="skip the preflight probes (native imports, "
+                             "capture permissions)")
+    parser.add_argument("--json", action="store_true",
+                        help="emit the setup report as JSON and exit")
     parser.add_argument("-v", "--verbose", action="store_true")
     args, run_args = parser.parse_known_args()
     # everything after an explicit "--" belongs to run.py
@@ -779,21 +793,41 @@ def main() -> int:
     if args.install_tools is None:
         args.install_tools = True
 
+    if args.json:
+        import json as _json
+        report = run_setup(args.config, emit=lambda ev: None,
+                           auto_install_deps=args.install_deps,
+                           auto_install_tools=args.install_tools,
+                           force=args.force, skip_checks=args.skip_checks)
+        print(_json.dumps({
+            "ok": report.ok, "cancelled": report.cancelled,
+            "elapsed": round(report.elapsed, 2),
+            "results": {k: {"status": v[0], "detail": v[1]}
+                        for k, v in report.results.items()},
+        }, indent=2))
+        return 0 if report.ok else 1
+
+    from backend import discovery
+    headless = discovery.is_headless()
+
     try:
         import tkinter  # noqa: F401
-        gui_ok = True
+        gui_ok = not headless
     except ImportError:
         gui_ok = False
 
     if args.console or not gui_ok:
-        if not gui_ok and not args.console:
+        if headless and not args.console:
+            print("headless environment - using console mode", file=sys.stderr)
+        elif not gui_ok and not args.console:
             print("tkinter unavailable - falling back to console mode",
                   file=sys.stderr)
         args.auto_start = True
         ui = ConsoleUI()
         report = run_setup(args.config, emit=ui.emit,
                            auto_install_deps=args.install_deps,
-                           auto_install_tools=args.install_tools)
+                           auto_install_tools=args.install_tools,
+                           force=args.force, skip_checks=args.skip_checks)
         ok = report.ok
         if ok and not args.setup_only:
             print("\nlaunching application...")
@@ -814,13 +848,31 @@ def main() -> int:
                 s = _S.load(args.config)
                 host = s.server.host if s.server.host not in ("0.0.0.0", "::") else "127.0.0.1"
                 url = f"http://{host}:{s.server.port}/api/health"
+                healthy = False
                 for _ in range(120):
                     try:
                         _ur.urlopen(url, timeout=1.5)
-                        print(f"dashboard healthy: http://{host}:{s.server.port}")
+                        healthy = True
                         break
                     except Exception:
                         _t.sleep(0.5)
+                if healthy:
+                    print(f"dashboard healthy: http://{host}:{s.server.port}")
+                else:
+                    # explain *why* it is not healthy instead of a bare timeout
+                    print(f"warning: dashboard did not become healthy at "
+                          f"http://{host}:{s.server.port}", file=sys.stderr)
+                    try:
+                        with _ur.urlopen(url, timeout=2) as r:
+                            import json as _j
+                            h = _j.loads(r.read().decode("utf-8"))
+                        bad = [f"{k}: {v.get('reason', v.get('status'))}"
+                               for k, v in (h.get("components") or {}).items()
+                               if v.get("status") == "down"]
+                        for b in bad or ["health endpoint returned no components"]:
+                            print(f"  - {b}", file=sys.stderr)
+                    except Exception as e:
+                        print(f"  - could not read {url}: {e}", file=sys.stderr)
             except Exception as e:
                 print(f"health check skipped: {e}", file=sys.stderr)
         ui.finish(ok)

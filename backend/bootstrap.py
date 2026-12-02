@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import logging
 import os
 import platform
@@ -22,6 +23,7 @@ import threading
 import time
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -63,9 +65,10 @@ def ev_phase(phase: str, status: str, detail: str = "") -> dict:
     return {"type": "phase", "phase": phase, "status": status, "detail": detail}
 
 
-def ev_progress(overall: float, phase: str, frac: float, message: str = "") -> dict:
+def ev_progress(overall: float, phase: str, frac: float, message: str = "",
+                eta: float | None = None) -> dict:
     return {"type": "progress", "overall": overall, "phase": phase,
-            "frac": frac, "message": message}
+            "frac": frac, "message": message, "eta": eta}
 
 
 def ev_log(msg: str, level: str = "info") -> dict:
@@ -92,6 +95,13 @@ class SetupContext:
     base: Path = BASE
     overall_offset: float = 0.0
     overall_span: float = 0.0
+    # fast-path / observability
+    force: bool = False
+    skip_checks: bool = False
+    state_path: Path | None = None
+    log_path: Path | None = None
+    t0: float = 0.0
+    _log_lines: list[str] = field(default_factory=list)
 
     # ------------------------------------------------------------ helpers
     def check_cancel(self) -> None:
@@ -100,13 +110,36 @@ class SetupContext:
 
     def progress(self, frac: float, message: str = "") -> None:
         frac = max(0.0, min(1.0, frac))
-        self.emit(ev_progress(self.overall_offset + self.overall_span * frac,
-                              self._phase_key, frac, message))
+        overall = self.overall_offset + self.overall_span * frac
+        self.emit(ev_progress(overall, self._phase_key, frac, message,
+                              self._eta(overall)))
+
+    def _eta(self, overall: float) -> float | None:
+        """Rough seconds remaining, based on elapsed time and overall progress."""
+        if not self.t0 or overall <= 0.01:
+            return None
+        elapsed = time.time() - self.t0
+        if elapsed <= 0:
+            return None
+        return max(0.0, round(elapsed / overall * (1.0 - overall), 1))
 
     def log(self, msg: str, level: str = "info") -> None:
         if level in ("warn", "error"):
             self._phase_warned = True
+        line = f"{time.strftime('%H:%M:%S')} {level.upper():5s} {msg}"
+        self._log_lines.append(line)
+        self._persist_log()
         self.emit(ev_log(msg, level))
+
+    def _persist_log(self) -> None:
+        if not self.log_path:
+            return
+        try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self.log_path.write_text("\n".join(self._log_lines) + "\n",
+                                     encoding="utf-8")
+        except OSError:
+            pass
 
     def warn(self, msg: str) -> None:
         """Record a non-fatal issue: phase finishes as 'warn', run still ok."""
@@ -134,15 +167,20 @@ def parse_requirements(text: str) -> list[tuple[str, str]]:
 
 
 def missing_dependencies(reqs: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    missing = []
-    for pip_name, import_name in reqs:
+    """Probe every requirement, in parallel (find_spec is I/O bound)."""
+    if not reqs:
+        return []
+
+    def _found(item: tuple[str, str]) -> tuple[tuple[str, str], bool]:
+        _, import_name = item
         try:
-            found = importlib.util.find_spec(import_name) is not None
+            return item, importlib.util.find_spec(import_name) is not None
         except (ImportError, ValueError):
-            found = False
-        if not found:
-            missing.append((pip_name, import_name))
-    return missing
+            return item, False
+
+    with ThreadPoolExecutor(max_workers=min(8, len(reqs))) as ex:
+        results = list(ex.map(_found, reqs))
+    return [item for item, ok in results if not ok]
 
 
 # ---------------------------------------------------------------- downloads
@@ -155,33 +193,55 @@ def sha256_of(path: Path) -> str:
 
 
 def download_file(url: str, dest: Path, ctx: SetupContext,
-                  frac_start: float, frac_span: float) -> None:
-    """Stream url -> dest (atomic .part rename), reporting progress."""
+                  frac_start: float, frac_span: float,
+                  retries: int = 3) -> None:
+    """Stream url -> dest (atomic .part rename), reporting progress.
+
+    Resumes a partial ``.part`` with a Range request and retries transient
+    failures with backoff, so a flaky mirror cannot abort the whole setup.
+    """
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    req = urllib.request.Request(url, headers={"User-Agent": "SentinelNet-Bootstrapper/1.0"})
-    ctx.check_cancel()
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp, open(tmp, "wb") as out:
-            total = int(resp.headers.get("Content-Length") or 0)
-            done = 0
-            while True:
-                ctx.check_cancel()
-                chunk = resp.read(1 << 16)
-                if not chunk:
-                    break
-                out.write(chunk)
-                done += len(chunk)
-                if total:
-                    ctx.progress(frac_start + frac_span * (done / total),
-                                 f"downloading {dest.name} ({done // 1024} KiB)")
-    except SetupCancelled:
-        tmp.unlink(missing_ok=True)
-        raise
-    except Exception as e:
-        tmp.unlink(missing_ok=True)
-        raise SetupFailure(f"download failed for {url}: {e}") from e
-    os.replace(tmp, dest)
+    last_err: Exception | None = None
+
+    for attempt in range(1, retries + 1):
+        ctx.check_cancel()
+        offset = tmp.stat().st_size if tmp.exists() else 0
+        headers = {"User-Agent": "SentinelNet-Bootstrapper/1.0"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp, \
+                    open(tmp, "ab" if offset else "wb") as out:
+                total = int(resp.headers.get("Content-Length") or 0) + offset
+                done = offset
+                while True:
+                    ctx.check_cancel()
+                    chunk = resp.read(1 << 16)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    if total:
+                        ctx.progress(frac_start + frac_span * (done / total),
+                                     f"downloading {dest.name} "
+                                     f"({done // 1024} KiB)")
+            os.replace(tmp, dest)
+            return
+        except SetupCancelled:
+            tmp.unlink(missing_ok=True)
+            raise
+        except Exception as e:                      # retry with backoff
+            last_err = e
+            log.warning("download attempt %d/%d failed for %s: %s",
+                        attempt, retries, url, e)
+            if attempt < retries:
+                time.sleep(min(2.0 ** attempt, 8.0))
+
+    tmp.unlink(missing_ok=True)
+    raise SetupFailure(f"download failed for {url} after {retries} attempts: "
+                       f"{last_err}")
 
 
 def extract_archive(archive: Path, target: Path) -> int:
@@ -484,6 +544,21 @@ def probe_interfaces(tshark: Path) -> list[str] | None:
 
 
 # -------------------------------------------------------------------- phases
+def _probe_native_imports() -> list[str]:
+    """Import the native libraries that most often break at startup.
+
+    Returns a list of "module: error" strings (empty when all import cleanly).
+    Catching this here turns a confusing traceback into an actionable message.
+    """
+    problems: list[str] = []
+    for mod in ("numpy", "sklearn"):
+        try:
+            __import__(mod)
+        except Exception as e:                       # noqa: BLE001
+            problems.append(f"{mod}: {e}")
+    return problems
+
+
 def phase_preflight(ctx: SetupContext) -> str:
     ctx.progress(0.1, "python version")
     if sys.version_info < (3, 10):
@@ -503,10 +578,38 @@ def phase_preflight(ctx: SetupContext) -> str:
             raise SetupFailure(f"directory not writable: {p} ({e})")
     ctx.log("workspace directories present and writable")
 
-    ctx.progress(0.8, "interpreter")
     venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
-    ctx.log(f"virtualenv: {sys.prefix}" if venv else
-            "warning: running outside a virtualenv", "info")
+    if not venv:
+        ctx.log("running outside a virtualenv - use .venv for reproducible "
+                "dependencies", "info")
+
+    ctx.progress(0.6, "native libraries")
+    if ctx.skip_checks:
+        ctx.log("preflight probes skipped (--skip-checks)", "info")
+    else:
+        problems = _probe_native_imports()
+        if problems:
+            ctx.warn("native import failed (" + "; ".join(problems) + ") - run the "
+                     "app with the virtualenv interpreter (.venv/bin/python on "
+                     "Linux, .venv\\Scripts\\python on Windows), not the system one")
+        else:
+            ctx.log("numpy/scikit-learn import ok")
+
+    ctx.progress(0.8, "capture permissions")
+    from . import discovery
+    tshark = None
+    if not ctx.skip_checks and not getattr(sys, "frozen", False):
+        tshark = discovery.find_tshark("tshark")
+    if tshark:
+        ok, reason, _ifaces = discovery.probe_interfaces(tshark)
+        if not ok and "cannot capture" in reason:
+            # surfaced here as an FYI; phase_sensors raises it as a warning
+            ctx.log(reason, "info")
+        elif ok:
+            ctx.log("capture interfaces available")
+    else:
+        ctx.log("tshark not found yet - the sensors phase will handle it", "info")
+
     ctx.progress(1.0, "ready")
     return f"python {platform.python_version()}"
 
@@ -590,14 +693,25 @@ def phase_dependencies(ctx: SetupContext) -> str:
     except OSError as e:
         raise SetupFailure(f"cannot start pip: {e}") from e
     lines = 0
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        ctx.check_cancel()
-        lines += 1
-        if lines <= 8 or "error" in line.lower() or "successfully installed" in line:
-            ctx.log(f"pip: {line.rstrip()}", "warn" if "error" in line.lower() else "info")
-        ctx.progress(min(0.95, 0.55 + 0.4 * lines / 40), "pip install")
-    rc = proc.wait()
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            ctx.check_cancel()
+            lines += 1
+            if lines <= 8 or "error" in line.lower() or "successfully installed" in line:
+                ctx.log(f"pip: {line.rstrip()}", "warn" if "error" in line.lower() else "info")
+            ctx.progress(min(0.95, 0.55 + 0.4 * lines / 40), "pip install")
+        rc = proc.wait()
+    except SetupCancelled:
+        proc.terminate()                 # never leave an orphaned pip behind
+        try:
+            proc.wait(timeout=5)
+        except Exception:                # pragma: no cover
+            proc.kill()
+        raise
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
     if rc != 0:
         raise SetupFailure(f"pip install failed (exit {rc})")
 
@@ -618,31 +732,44 @@ def phase_assets(ctx: SetupContext) -> str:
         return "no remote assets"
 
     downloaded = extracted = skipped = 0
+    span = 1.0 / len(assets)
+
+    # decide what actually needs fetching (cheap, sequential)
+    todo: list[tuple[int, object, Path]] = []
     for i, a in enumerate(assets):
         ctx.check_cancel()
-        span = 1.0 / len(assets)
-        base = i * span
         dest = ctx.settings.resolve(a.dest)
-        ctx.progress(base + span * 0.05, f"asset {i + 1}/{len(assets)}")
-
-        if dest.exists() and a.sha256:
-            if sha256_of(dest).lower() == a.sha256.lower():
-                ctx.log(f"asset up to date: {a.dest}")
-                skipped += 1
-                ctx.progress(base + span, "verified")
-                continue
-
+        if dest.exists() and a.sha256 and sha256_of(dest).lower() == a.sha256.lower():
+            ctx.log(f"asset up to date: {a.dest}")
+            skipped += 1
+            continue
         if dest.exists() and not a.sha256:
             ctx.log(f"asset present (no checksum): {a.dest}")
             skipped += 1
-            ctx.progress(base + span, "present")
             continue
+        todo.append((i, a, dest))
 
-        ctx.log(f"fetching {a.url}")
-        download_file(a.url, dest, ctx, base + span * 0.05, span * 0.75)
-        downloaded += 1
+    # download the missing ones concurrently (each into its own progress span)
+    if todo:
+        ctx.log(f"fetching {len(todo)} asset(s) concurrently")
 
-        if a.sha256:
+        def _fetch(item: tuple[int, object, Path]):
+            i, a, dest = item
+            ctx.check_cancel()
+            ctx.log(f"fetching {a.url}")
+            download_file(a.url, dest, ctx, i * span + span * 0.05, span * 0.7)
+            return item
+
+        with ThreadPoolExecutor(max_workers=min(4, len(todo))) as ex:
+            list(ex.map(_fetch, todo))
+        downloaded = len(todo)
+
+    # verify + extract in a stable order
+    for i, a in enumerate(assets):
+        ctx.check_cancel()
+        dest = ctx.settings.resolve(a.dest)
+        base = i * span
+        if a.sha256 and dest.exists():
             got = sha256_of(dest)
             if got.lower() != a.sha256.lower():
                 dest.unlink(missing_ok=True)
@@ -854,6 +981,32 @@ def phase_model(ctx: SetupContext) -> str:
     if model_path.exists():
         size_mb = model_path.stat().st_size / 1e6
         ctx.log(f"model present: {model_path.name} ({size_mb:.1f} MB)")
+
+        # staleness: weights older than the metadata, or a different sklearn
+        try:
+            if model_path.stat().st_mtime < meta_path.stat().st_mtime:
+                ctx.warn("model weights are older than the metadata - the model "
+                         "may be stale (re-train or refresh the .pkl)")
+            loaded_with = (json.loads(meta_path.read_text(encoding="utf-8"))
+                           .get("trained_with") or {}).get("loaded_with_sklearn")
+            import sklearn
+            if loaded_with and loaded_with != sklearn.__version__:
+                ctx.warn(f"model was trained with sklearn {loaded_with} but "
+                         f"{sklearn.__version__} is installed - scores may differ")
+        except Exception:                        # never fail setup on this
+            log.debug("model staleness check skipped", exc_info=True)
+
+        # pre-warm: pay the unpickle cost here, with feedback, instead of
+        # freezing the window after the splash closes
+        ctx.progress(0.92, "pre-loading model")
+        try:
+            from .detector import build_detector
+            det = build_detector(s)
+            st, reason = det.status()
+            ctx.log(f"model pre-loaded ({reason})")
+        except Exception as e:                   # degrade, do not fail
+            ctx.warn(f"model pre-load failed: {e} - health will report it")
+
         ctx.progress(1.0, "ready")
         return f"{len(meta.feature_names)} features, {size_mb:.0f} MB model"
     ctx.log(f"model weights not found: {model_path} - health will report "
@@ -871,6 +1024,62 @@ PHASES: list[Phase] = [
     Phase("database", "Database init", 15.0, phase_database),
     Phase("model", "ML model check", 5.0, phase_model),
 ]
+
+
+# ---------------------------------------------------------------------- state
+STATE_VERSION = 1
+
+
+def _config_digest(config_path: Path) -> bytes:
+    """Stable digest of the config's *meaning* (not its formatting).
+
+    The sensors phase may add keys (e.g. capture.tshark_path) and Settings can
+    re-serialise the file, so hashing raw bytes would never match twice.
+    """
+    try:
+        import yaml
+        data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        return json.dumps(data, sort_keys=True, default=str).encode("utf-8")
+    except Exception:                                # invalid YAML -> raw bytes
+        return config_path.read_bytes() if config_path.exists() else b"<missing>"
+
+
+def _fingerprint(config_path: Path, auto_install_deps: bool,
+                 auto_install_tools: bool, base: Path) -> str:
+    """Hash of everything that would change how setup behaves."""
+    h = hashlib.sha256()
+    h.update(f"v{STATE_VERSION}|deps={auto_install_deps}|tools={auto_install_tools}"
+             "|py={}".format(platform.python_version()).encode())
+    req = base / "requirements.txt"
+    h.update(req.read_bytes() if req.exists() else b"<missing>")
+    h.update(_config_digest(config_path))
+    return h.hexdigest()
+
+
+def _state_path(config_path: Path) -> Path:
+    return config_path.parent / ".sentinelnet" / "setup-state.json"
+
+
+def _load_fingerprint(path: Path) -> str | None:
+    try:
+        return (json.loads(path.read_text(encoding="utf-8")) or {}).get("fingerprint")
+    except (OSError, ValueError):
+        return None
+
+
+def _save_state(path: Path, fingerprint: str, report: "SetupReport") -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "version": STATE_VERSION,
+            "fingerprint": fingerprint,
+            "ok": report.ok,
+            "elapsed": round(report.elapsed, 2),
+            "phases": {k: v[0] for k, v in report.results.items()},
+            "ts": time.time(),
+        }, indent=2), encoding="utf-8")
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------------- run
@@ -892,20 +1101,45 @@ def run_setup(config_path: str | Path,
               auto_install_deps: bool = True,
               auto_install_tools: bool = True,
               base: Path | None = None,
-              overall_cap: float = 1.0) -> SetupReport:
+              overall_cap: float = 1.0,
+              force: bool = False,
+              skip_checks: bool = False) -> SetupReport:
     """Run every phase in order. Never raises: failures land in the report.
 
     overall_cap lets a launcher reserve the top of the bar for its own
     'starting application' segment (e.g. 0.95 so launch owns 95%..100%).
     auto_install_tools=False forces detect-only for tshark/Suricata/rules
     even when bootstrap.auto_install_tools is true in config.yaml.
+    force=True ignores a valid cached state and re-runs every phase.
     """
     t0 = time.time()
     cancel = cancel or threading.Event()
-    ctx = SetupContext(config_path=Path(config_path), emit=emit, cancel=cancel,
+    base = base or BASE
+    config_path = Path(config_path)
+    state_path = _state_path(config_path)
+
+    # ---- warm start: identical inputs -> skip straight to launch ----------
+    fingerprint = _fingerprint(config_path, auto_install_deps, auto_install_tools, base)
+    if not force and _load_fingerprint(state_path) == fingerprint:
+        log.info("bootstrap: environment unchanged - skipping setup phases")
+        emit(ev_log("environment unchanged - skipping setup (use --force to "
+                    "re-verify)", "info"))
+        emit(ev_progress(1.0, "cached", 1.0, "already set up"))
+        report = SetupReport(ok=True, cancelled=False, elapsed=time.time() - t0,
+                             results={p.key: ("ok", "cached") for p in PHASES})
+        emit({"type": "done", "ok": True, "cancelled": False,
+              "results": {k: {"status": "ok", "detail": "cached"}
+                          for k in report.results},
+              "elapsed": round(report.elapsed, 2)})
+        return report
+
+    ctx = SetupContext(config_path=config_path, emit=emit, cancel=cancel,
                        auto_install_deps=auto_install_deps,
                        auto_install_tools=auto_install_tools,
-                       base=base or BASE)
+                       base=base, force=force, state_path=state_path,
+                       skip_checks=skip_checks,
+                       log_path=config_path.parent / ".sentinelnet" / "bootstrap.log",
+                       t0=t0)
     total_weight = sum(p.weight for p in PHASES)
     results: dict[str, tuple[str, str]] = {}
     done_weight = 0.0
@@ -964,6 +1198,12 @@ def run_setup(config_path: str | Path,
 
     report = SetupReport(ok=ok and not cancelled, cancelled=cancelled,
                          results=results, elapsed=time.time() - t0)
+    if report.ok:
+        # save the fingerprint of the *final* config (a phase may have added
+        # keys), so the next launch is a genuine cache hit
+        _save_state(state_path,
+                    _fingerprint(config_path, auto_install_deps,
+                                 auto_install_tools, base), report)
     emit({"type": "done", "ok": report.ok, "cancelled": report.cancelled,
           "results": {k: {"status": v[0], "detail": v[1]} for k, v in results.items()},
           "elapsed": round(report.elapsed, 2)})

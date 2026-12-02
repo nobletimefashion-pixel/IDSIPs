@@ -447,12 +447,16 @@ def test_traffic_sites_endpoint(client: TestClient):
     items = body["items"]
     # only the monitored-subnet client is listed
     assert items and all(i["src_ip"] == "192.168.137.20" for i in items)
+    # subdomains collapse to the registrable site: one row for example.com
     by_dom = {i["domain"]: i for i in items}
-    assert set(by_dom) == {"www.example.com", "api.example.com"}
-    assert by_dom["www.example.com"]["hits"] == 2
-    assert (by_dom["www.example.com"]["mac"] or "").lower() == "aa:bb:cc:dd:ee:ff"
-    assert by_dom["www.example.com"]["blocked"] is True      # scope matches client
-    assert by_dom["api.example.com"]["blocked"] is True      # subdomain of example.com
+    assert set(by_dom) == {"example.com"}
+    row = by_dom["example.com"]
+    assert row["hits"] == 3
+    assert set(row["subdomains"]) == {"www.example.com", "api.example.com"}
+    assert row["source"] == "http"          # strongest evidence wins
+    assert row["background"] is False
+    assert (row["mac"] or "").lower() == "aa:bb:cc:dd:ee:ff"
+    assert row["blocked"] is True           # example.com blocked for this client
     # newest first
     assert items[0]["last_seen"] >= items[-1]["last_seen"]
     # bad range -> 400
@@ -462,3 +466,55 @@ def test_traffic_sites_endpoint(client: TestClient):
     assert client.delete("/api/blocklist",
                          params={"domain": "example.com",
                                  "scope": "192.168.137.20"}).status_code == 200
+
+
+def test_traffic_sites_collapses_subdomains_and_filters_background(client: TestClient):
+    """A youtube.com visit must surface as ONE youtube.com row, not a dozen
+    CDN/tracker rows; background stays hidden unless background=true."""
+    import time as _t
+    db = client.app.state.pipeline.db
+    now = _t.time()
+    ip = "192.168.137.30"
+    # the actual site the client asked for
+    db.insert_domain(now - 30, ip, "youtube.com", "dns")
+    db.insert_domain(now - 20, ip, "www.youtube.com", "sni")
+    db.insert_domain(now - 10, ip, "m.youtube.com", "sni")
+    # CDN / OS / tracking noise from the same visit
+    db.insert_domain(now - 10, ip, "cdn.jsdelivr.net", "dns")
+    db.insert_domain(now - 10, ip, "fonts.gstatic.com", "dns")
+    db.insert_domain(now - 10, ip, "www.google-analytics.com", "dns")
+    db.insert_domain(now - 10, ip, "static.doubleclick.net", "dns")
+
+    body = client.get("/api/traffic/sites?range=24h").json()
+    sites = {i["domain"]: i for i in body["items"] if i["src_ip"] == ip}
+    # only the user-facing site survives the default filter
+    assert set(sites) == {"youtube.com"}
+    yt = sites["youtube.com"]
+    assert set(yt["subdomains"]) == {"youtube.com", "www.youtube.com", "m.youtube.com"}
+    assert yt["source"] == "sni"
+    assert yt["background"] is False
+    assert yt["hits"] == 3
+
+    # background=true reveals the CDN/OS/tracking contacts, flagged as such
+    body_bg = client.get("/api/traffic/sites?range=24h&background=1").json()
+    bg = {i["domain"]: i for i in body_bg["items"] if i["src_ip"] == ip}
+    assert {"youtube.com", "jsdelivr.net", "gstatic.com",
+            "google-analytics.com", "doubleclick.net"} <= set(bg)
+    assert bg["google-analytics.com"]["background"] is True
+    assert bg["gstatic.com"]["background"] is True
+    assert bg["jsdelivr.net"]["background"] is True
+    assert bg["youtube.com"]["background"] is False
+
+
+def test_registrable_domain_handles_multi_label_suffixes():
+    from backend.domains import registrable_domain, is_background, evidence_rank
+
+    assert registrable_domain("a.b.example.co.uk") == "example.co.uk"
+    assert registrable_domain("foo.github.io") == "foo.github.io"   # shared hosting
+    assert registrable_domain("cdn.deep.sub.example.com") == "example.com"
+    assert registrable_domain("example.com") == "example.com"
+    # SNI/Host is user-facing even on a CDN address; DNS-only CDN is background
+    assert is_background("cdn.cloudflare.net", "dns") is True
+    assert is_background("cdn.cloudflare.net", "sni") is False
+    assert is_background("www.google-analytics.com", "dns") is True
+    assert evidence_rank("http") > evidence_rank("sni") > evidence_rank("dns")

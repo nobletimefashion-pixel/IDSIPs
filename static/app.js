@@ -44,6 +44,7 @@ const state = {
   lastUpdated: null,
   showBackground: false,
   siteFilter: "",
+  siteBackground: false,
 };
 
 const fmtBytes = (mb) => {
@@ -217,6 +218,25 @@ function card(title, small, child, extraSub) {
     h("h3", {}, h("span", { text: title }), small ? h("small", { text: small }) : null),
     extraSub ? h("div", { class: "sub", text: extraSub }) : null,
     child);
+}
+function miniKpi(label, value) {
+  return h("div", { class: "card" },
+    h("div", { class: "kpi" },
+      h("div", { class: "lab", text: label }),
+      h("div", { class: "val", text: value })));
+}
+/* A wide table must live in a horizontal scroll container, otherwise it
+   forces the whole page sideways on narrow screens. Idempotent: tables that
+   are already wrapped (or built via sitesTable/blocksBody) are left alone. */
+function wrapTables(root) {
+  if (!root) return;
+  for (const t of root.querySelectorAll("table")) {
+    const p = t.parentElement;
+    if (p && p.classList && p.classList.contains("table-wrap")) continue;
+    const wrap = h("div", { class: "table-wrap" });
+    t.parentNode.insertBefore(wrap, t);
+    wrap.appendChild(t);
+  }
 }
 function tagForStatus(status) {
   const map = {
@@ -640,6 +660,7 @@ function renderIncidents(container, items) {
     tb.appendChild(row);
   }
   container.appendChild(table);
+  wrapTables(container);
   applySearch();
 }
 
@@ -770,6 +791,17 @@ async function pageUsers() {
   const items = data.users || [];
   const adConnected = !!data.ad_connected;
   const netClients = !!data.network_clients;
+
+  // The MAC vendor is the only OS signal available without passive
+  // fingerprinting; map it to a friendly OS family label.
+  const OS_LABEL = {
+    Apple: "Apple (iOS / macOS)", Microsoft: "Windows",
+    "Microsoft (virtual)": "Windows (VM)", Google: "Android / ChromeOS",
+    Intel: "Windows / Linux (Intel)", VMware: "VMware VM",
+    VirtualBox: "VirtualBox VM", "QEMU/KVM": "QEMU/KVM VM",
+    Parallels: "Parallels VM",
+  };
+
   const rows = items.map((u) => {
     const act = h("div", { class: "row-actions" });
     if (u.status === "isolated") {
@@ -779,44 +811,27 @@ async function pageUsers() {
       act.appendChild(h("button", { class: "btn danger", text: "Isolate client",
         onclick: (e) => isolateClient(u.ip, e.target) }));
     }
+    const os = u.device ? (OS_LABEL[u.device] || u.device) : "Unknown";
     return h("tr", {
-      dataset: { search: [u.ip, u.hostname, u.mac, u.user, u.status, (u.domains || []).join(" ")].filter(Boolean).join(" ").toLowerCase() },
+      dataset: { search: [u.user, u.ip, u.hostname, os].filter(Boolean).join(" ").toLowerCase() },
     },
-      h("td", { class: "mono", text: u.ip }),
-      h("td", { text: u.hostname || "–" }),
-      h("td", { class: "mono", text: u.mac || "–",
-        title: u.mac ? "Source MAC learned from capture" : "No MAC captured yet" }),
-      h("td", { text: u.device || "Unknown" }),
       h("td", { text: u.user || "–" }),
-      h("td", {}, h("span", { class: "bar" },
-        h("b", { style: `width:${Math.round((u.risk || 0) * 100)}%;background:${u.risk >= state.thresholds.isolate ? RED : u.risk >= state.thresholds.alert ? AMB : GRN}` })),
-        h("span", { text: fmtScore(u.risk) })),
-      h("td", { text: fmtInt(u.flagged_flows) }),
-      h("td", {}, tagForStatus(u.status === "isolated" ? "isolated" : "active")),
-      h("td", { text: u.ad_enabled === false ? "disabled in AD" : (u.ad_groups && u.ad_groups.length ? u.ad_groups.join(", ") : (netClients && u.domains && u.domains.length ? u.domains.join(", ") : "–")) }),
-      h("td", { text: netClients ? `${fmtBytes((u.inbound_mb || 0) + (u.outbound_mb || 0))} (${fmtInt(u.flows || 0)} flows)` : fmtDateTime(u.last_seen) }),
-      h("td", { text: fmtDateTime(u.last_seen) }),
+      h("td", { class: "mono", text: u.ip || "–" }),
+      h("td", {}, h("span", { class: u.device ? "tag t-blu" : "tag t-gry", text: os })),
       h("td", {}, act));
   });
 
   const table = h("table", {},
-    h("thead", {}, h("tr", {}, ["IP", "Hostname", "MAC", "Device/OS", "User", "Risk", "Flagged flows", "Status", "AD groups / Domains", "Traffic", "Last seen", "Action"]
+    h("thead", {}, h("tr", {}, ["User", "IP address", "Detected OS", "Action"]
       .map((t) => h("th", { text: t })))),
-    h("tbody", {}, rows.length ? rows : [h("tr", {}, h("td", { colspan: "12" },
-      emptyState("No users to show")))]));
+    h("tbody", {}, rows.length ? rows : [h("tr", {}, h("td", { colspan: "4" },
+      emptyState("No users connected")))]));
 
   const subtitle = adConnected
-    ? `All users in the connected Active Directory · directory: ${data.source}`
+    ? `${items.length} connected directory user${items.length === 1 ? "" : "s"}`
     : (netClients
-        ? "Network clients seen on the monitored subnet (mobile hotspot clients included)"
-        : "Active Directory not connected - showing only the account running this service");
-  const head = adConnected
-    ? null
-    : (netClients
-        ? h("div", { class: "sub", style: "margin-bottom:10px",
-            text: "No directory connection. Listing network clients observed in capture (IP, MAC, network-contact domains, traffic). AD users appear here once directory.provider is connected." })
-        : h("div", { class: "sub", style: "margin-bottom:10px",
-            text: "No directory connection. Only the current (local) user is listed - AD users appear here once directory.provider is connected." }));
+        ? `${items.length} client${items.length === 1 ? "" : "s"} connected to the monitored network`
+        : "Only the account running this service is connected");
   const tableWrap = h("div", { class: "table-wrap" }, table);
   const liveWarn = (state.health && state.health.dry_run === false)
     ? h("div", { class: "warn-box" },
@@ -824,8 +839,8 @@ async function pageUsers() {
         h("span", { text: "Isolating a client actually blocks it through the "
           + "firewall adapter. Only isolate devices on networks you own." }))
     : null;
-  root.appendChild(card(adConnected ? "Active Directory users" : (netClients ? "Network clients" : "Current user"), null,
-    h("div", {}, liveWarn, head ? head : null, tableWrap), subtitle));
+  root.appendChild(card("Connected users", null,
+    h("div", {}, liveWarn, tableWrap), subtitle));
   applySearch();
   touchUpdated();
 }
@@ -837,17 +852,22 @@ async function pageTraffic() {
   root.appendChild(h("section", { class: "grid g1" },
     skeletonChart(true),
     skeletonChart(true)));
-  const [traffic, proto, talkers, hours, domains, visits, sites, blocks] = await Promise.allSettled([
+  const [traffic, proto, talkers, hours, domains, visits, sites, blocks,
+         lockouts, failures] = await Promise.allSettled([
     api(`/api/traffic?range=${state.range}`),
     api(`/api/protocol-split?range=${state.range}`),
     api(`/api/top-talkers?range=${state.range}`),
     api(`/api/alerts-by-hour?range=${state.range}`),
     api(`/api/domains?range=${state.range}&limit=100&background=${state.showBackground ? 1 : 0}`),
     api(`/api/visited-sites?range=${state.range}&limit=100`),
-    api(`/api/traffic/sites?range=${state.range}&limit=300`),
-    api(`/api/blocklist`),
+    api(`/api/traffic/sites?range=${state.range}&limit=300&background=${state.siteBackground ? 1 : 0}`),
+    api("/api/blocklist"),
+    api(`/api/ad/lockouts?range=${state.range}`),
+    api(`/api/ad/failures?range=${state.range}`),
   ]);
   root.innerHTML = "";
+
+  /* 1 ── throughput (top) */
   if (traffic.status === "fulfilled") {
     root.appendChild(card("Network traffic", traffic.value.unit || "Mbps",
       h("div", { class: "chart big" }, h("canvas", { id: "cTrafficBig" })),
@@ -857,32 +877,72 @@ async function pageTraffic() {
     root.appendChild(card("Network traffic", null, emptyState("Traffic data unavailable")));
   }
 
+  /* 2 ── websites visited by clients */
+  const siteItems = sites.status === "fulfilled" ? (sites.value.items || []) : [];
+  const blockItems = blocks.status === "fulfilled" ? (blocks.value.items || []) : [];
+  const sitesCard = card("Websites visited by clients", null,
+    h("div", { id: "sitesSlot" }, sitesBody(siteItems, "")),
+    "Sites grouped from DNS/TLS SNI - domain names only; not verified visits");
+  const blocksCard = card("Blocklist", null,
+    h("div", { id: "blocklistSlot" }, blocksBody(blockItems, clientsFrom(siteItems))),
+    "Blocking example.com also blocks every subdomain (a.example.com).");
+  root.appendChild(h("h2", { class: "section-title", text: "Websites" }));
+  root.appendChild(h("section", { class: "page-grid cols-2" }, sitesCard, blocksCard));
+
+  /* 3 ── authentication traffic */
+  const lockItems = lockouts.status === "fulfilled" ? (lockouts.value.items || []) : [];
+  const failItems = failures.status === "fulfilled" ? (failures.value.items || []) : [];
+  const lockTotal = lockouts.status === "fulfilled"
+    ? (lockouts.value.total ?? lockItems.length) : 0;
+  const failTotal = failItems.reduce((a, e) => a + (Number(e.count) || 0), 0);
+  const authHosts = new Set(failItems.map((e) => e.src_ip).filter(Boolean)).size;
+  const lockRows = lockItems.length
+    ? lockItems.map((e) => h("tr", {
+        dataset: { search: [e.account, e.host, e.src_ip].join(" ").toLowerCase() },
+      },
+        h("td", { class: "mono", text: fmtClock(e.ts) }),
+        h("td", { text: e.account || "–" }),
+        h("td", { text: e.host || "–" }),
+        h("td", { class: "mono", text: e.src_ip || "–" })))
+    : [h("tr", {}, h("td", { colspan: "4" }, emptyState("No lockouts in this range")))];
+  const lockTable = h("table", {},
+    h("thead", {}, h("tr", {}, ["Time", "Account", "Host", "Source IP"].map((t) => h("th", { text: t })))),
+    h("tbody", {}, lockRows));
+  const failRows = failItems.length
+    ? failItems.map((e) => h("tr", {},
+        h("td", { class: "mono", text: e.src_ip || "–" }),
+        h("td", { text: fmtInt(e.count) }),
+        h("td", { text: fmtClock(e.last_seen) })))
+    : [h("tr", {}, h("td", { colspan: "3" }, emptyState("No failed logons")))];
+  const failTable = h("table", {},
+    h("thead", {}, h("tr", {}, ["Source IP", "Failures", "Last seen"].map((t) => h("th", { text: t })))),
+    h("tbody", {}, failRows));
+  root.appendChild(h("h2", { class: "section-title", text: "Authentication" }));
+  root.appendChild(h("div", { class: "kpi-mini", style: "margin-bottom:16px;grid-template-columns:repeat(3,1fr)" },
+    miniKpi("Lockouts", fmtInt(lockTotal)),
+    miniKpi("Failed logons", fmtInt(failTotal)),
+    miniKpi("Source hosts", fmtInt(authHosts))));
+  root.appendChild(h("section", { class: "page-grid cols-2" },
+    card("Lockouts", null, lockTable, "Accounts locked out · Windows event 4740"),
+    card("Failed-logon sources", null, failTable, "Hosts producing failed authentications")));
+
+  /* 4 ── everything else */
   const donutCard = card("Protocol split", "bytes",
-    h("div", { class: "chart big", style: "max-width:620px;margin:0 auto" },
+    h("div", { class: "chart", style: "max-width:620px;margin:0 auto" },
       h("canvas", { id: "cProto" })), "Share of transferred bytes");
-  root.appendChild(donutCard);
   if (proto.status === "fulfilled") {
-    const items = proto.value.items || [];
-    if (items.length) {
+    const pitems = proto.value.items || [];
+    if (pitems.length) {
       setChart("cProto", {
         type: "doughnut",
-        data: { labels: items.map((i) => i.label),
-          datasets: [{ data: items.map((i) => i.count),
+        data: { labels: pitems.map((i) => i.label),
+          datasets: [{ data: pitems.map((i) => i.count),
             backgroundColor: [BLUE, VIO, GRN, AMB, RED, BLUE_SOFT], borderWidth: 3, borderColor: CARD_COL }] },
         options: { ...baseOptions(), cutout: "66%",
           plugins: { legend: { position: "right", labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true } } } },
       });
     } else donutCard.querySelector(".chart").replaceWith(emptyState("No traffic yet"));
   }
-
-  root.appendChild(h("section", { class: "page-grid cols-2" },
-    card("Alerts by hour", null, h("div", { class: "chart" }, h("canvas", { id: "cHour2" })),
-      "ML model vs Suricata signatures"),
-    card("Top talkers", "by volume", h("div", {},
-      talkersTable(talkers.status === "fulfilled" ? talkers.value.items : [])),
-      "Hosts moving the most bytes")));
-
-  if (hours.status === "fulfilled") renderHours(hours.value, "cHour2");
 
   /* Packet-derived data is explicitly network contact; only the browser-backed API can populate visits. */
   const domainsCard = domains.status === "fulfilled"
@@ -902,19 +962,19 @@ async function pageTraffic() {
   const visitsCard = card("Verified website visits", null, visitTable,
     "Source: paired browser activity telemetry only. A visit does not prove human attention.");
 
-  /* Websites visited by clients (network contacts from the domains table) */
-  const siteItems = sites.status === "fulfilled" ? (sites.value.items || []) : [];
-  const blockItems = blocks.status === "fulfilled" ? (blocks.value.items || []) : [];
-  const sitesCard = card("Websites visited by clients", null,
-    h("div", { id: "sitesSlot" }, sitesBody(siteItems, "")),
-    "Network contacts from DNS/TLS SNI - domain names only; not verified visits");
-  const blocksCard = card("Blocklist", null,
-    h("div", { id: "blocklistSlot" }, blocksBody(blockItems, clientsFrom(siteItems))),
-    "Blocking example.com also blocks every subdomain (a.example.com).");
-
-  root.appendChild(h("section", { class: "page-grid cols-2", style: "margin-top:16px" },
-    sitesCard, blocksCard,
-    visitsCard, domainsCard,
+  root.appendChild(h("h2", { class: "section-title", text: "More" }));
+  root.appendChild(h("section", { class: "page-grid cols-2", style: "margin-bottom:16px" },
+    donutCard,
+    card("Alerts by hour", null, h("div", { class: "chart" }, h("canvas", { id: "cHour2" })),
+      "ML model vs Suricata signatures")));
+  if (hours.status === "fulfilled") renderHours(hours.value, "cHour2");
+  root.appendChild(h("section", { class: "page-grid cols-2", style: "margin-bottom:16px" },
+    card("Top talkers", "by volume", h("div", {},
+      talkersTable(talkers.status === "fulfilled" ? talkers.value.items : [])),
+      "Hosts moving the most bytes"),
+    visitsCard));
+  root.appendChild(h("section", { class: "page-grid cols-2" },
+    domainsCard,
     card("Top anomaly sources", null, h("div", { id: "topSrcSlot" }), "Flagged hosts in range")));
   startTrafficRefresh();
 
@@ -929,6 +989,7 @@ async function pageTraffic() {
           h("tbody", {}, items.map((i) => h("tr", {},
             h("td", { class: "mono", text: i.ip }), h("td", { text: fmtInt(i.count) })))));
         slot.appendChild(t);
+        wrapTables(slot);
       }
     }
   } catch (_) { /* non-fatal */ }
@@ -954,44 +1015,69 @@ function sitesBody(items, filter) {
       slot.appendChild(sitesBody(items, filterSel.value));
     }
   });
+  const bgToggle = h("input", { type: "checkbox", "aria-label": "Show background domains" });
+  bgToggle.checked = !!state.siteBackground;
+  bgToggle.addEventListener("change", () => {
+    state.siteBackground = bgToggle.checked;
+    refreshTrafficSlots();
+  });
   const wrap = h("div", {},
     h("div", { class: "sub", style: "margin-bottom:10px;font-weight:600",
-      text: "Network contacts from DNS/TLS SNI - domain names only; not verified visits" }),
-    h("div", { class: "row-actions", style: "margin-bottom:10px" }, filterSel),
+      text: "Sites grouped from DNS/TLS SNI/HTTP Host - domain names only; not verified visits" }),
+    h("div", { class: "row-actions", style: "margin-bottom:10px;flex-wrap:wrap" },
+      filterSel,
+      h("label", { class: "pill", style: "display:inline-flex;align-items:center;gap:6px;cursor:pointer" },
+        bgToggle, h("span", { text: "Show background (OS/CDN/tracking)" }))),
     sitesTable(items, filter || ""));
   return wrap;
 }
 
+const EVIDENCE_LABEL = { http: "HTTP Host", sni: "TLS SNI", dns: "DNS", suricata: "DNS", packet: "Packet" };
+const EVIDENCE_TAG = { http: "t-grn", sni: "t-blu", dns: "t-gry", suricata: "t-gry", packet: "t-gry" };
+
 function sitesTable(items, filter) {
   const visible = filter ? items.filter((s) => s.src_ip === filter) : items;
-  if (!visible.length) return emptyState("No network contacts captured yet");
+  if (!visible.length) return emptyState("No sites captured yet");
   const rows = visible.map((s) => {
-    const status = s.blocked
-      ? h("div", { class: "row-actions" },
-          h("span", { class: "tag t-red", text: "Blocked" }),
-          h("button", { class: "btn mini", text: "Unblock",
-            onclick: (e) => unblockDomain(s.domain, "all", e.target) }))
-      : h("div", { class: "row-actions" },
-          h("span", { class: "tag t-grn", text: "Allowed" }),
-          h("button", { class: "btn mini", text: "Block",
-            onclick: (e) => blockDomain(s.domain, "all", e.target) }),
-          h("button", { class: "btn mini", text: "Block for client",
-            onclick: (e) => blockDomain(s.domain, s.src_ip, e.target) }));
+    const status = h("div", { class: "row-actions" });
+    if (s.verified) status.appendChild(h("span", { class: "tag t-grn", text: "Verified" }));
+    if (s.blocked) {
+      status.appendChild(h("span", { class: "tag t-red", text: "Blocked" }));
+      status.appendChild(h("button", { class: "btn mini", text: "Unblock",
+        onclick: (e) => unblockDomain(s.domain, "all", e.target) }));
+    } else {
+      status.appendChild(h("span", { class: "tag t-grn", text: "Allowed" }));
+      status.appendChild(h("button", { class: "btn mini", text: "Block",
+        onclick: (e) => blockDomain(s.domain, "all", e.target) }));
+      status.appendChild(h("button", { class: "btn mini", text: "Block for client",
+        onclick: (e) => blockDomain(s.domain, s.src_ip, e.target) }));
+    }
+    const subs = s.subdomains || [];
+    const siteCell = h("div", {},
+      h("div", { class: "mono", text: s.domain }),
+      subs.length > 1
+        ? h("details", { class: "sub-dom" },
+            h("summary", { text: `+${subs.length - 1} subdomain${subs.length - 1 === 1 ? "" : "s"}` }),
+            h("div", { class: "sub-dom-list" },
+              subs.map((d) => h("span", { class: "tag t-gry", text: d }))))
+        : null);
     return h("tr", {
       dataset: { client: s.src_ip,
-        search: [s.src_ip, s.mac, s.domain, s.source].filter(Boolean).join(" ").toLowerCase() },
+        search: [s.src_ip, s.mac, s.domain, s.source, ...(subs || [])].filter(Boolean).join(" ").toLowerCase() },
     },
-      h("td", { class: "mono", text: s.src_ip }),
-      h("td", { class: "mono", text: s.mac || "–" }),
-      h("td", { class: "mono", text: s.domain }),
+      h("td", {}, siteCell),
+      h("td", {},
+        h("div", { class: "mono", text: s.src_ip }),
+        s.mac ? h("div", { class: "flat", style: "font-size:11.5px", text: s.mac }) : null),
+      h("td", {}, h("span", { class: "tag " + (EVIDENCE_TAG[s.source] || "t-gry"),
+        text: EVIDENCE_LABEL[s.source] || s.source || "packet" })),
       h("td", { text: fmtInt(s.hits) }),
       h("td", { text: fmtDateTime(s.last_seen) }),
-      h("td", {}, h("span", { class: "tag t-blu", text: s.source || "packet" })),
       h("td", {}, status));
   });
   return h("div", { class: "table-wrap" },
     h("table", { id: "sitesTable" },
-      h("thead", {}, h("tr", {}, ["Client IP", "MAC", "Domain", "Hits", "Last seen", "Source", "Status"]
+      h("thead", {}, h("tr", {}, ["Site", "Client", "Evidence", "Hits", "Last seen", "Status"]
         .map((t) => h("th", { text: t })))),
       h("tbody", {}, rows)));
 }
@@ -1047,7 +1133,7 @@ function startTrafficRefresh() {
 async function refreshTrafficSlots() {
   try {
     const [sites, blocks] = await Promise.all([
-      api(`/api/traffic/sites?range=${state.range}&limit=300`),
+      api(`/api/traffic/sites?range=${state.range}&limit=300&background=${state.siteBackground ? 1 : 0}`),
       api("/api/blocklist"),
     ]);
     const siteItems = sites.items || [];
@@ -1540,6 +1626,7 @@ async function render() {
   } catch (e) {
     showBanner(e.message || String(e));
   } finally {
+    wrapTables(view());
     rendering = false;
   }
 }

@@ -110,6 +110,30 @@ def _is_extension_origin(origin: str) -> bool:
     return origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")
 
 
+# Small built-in OUI -> vendor map (best effort; full OS detection needs
+# passive fingerprinting, which is not available here).
+_OUI_VENDORS = {
+    "00:1f:05": "Intel",
+    "3c:22:fb": "Apple",
+    "ac:de:48": "Apple",
+    "f4:f5:d8": "Google",
+    "7c:1e:52": "Microsoft",
+    "9e:fc:e8": "Microsoft (virtual)",
+    "00:50:56": "VMware",
+    "08:00:27": "VirtualBox",
+    "52:54:00": "QEMU/KVM",
+    "00:0c:29": "VMware",
+    "00:1c:42": "Parallels",
+}
+
+
+def _vendor_from_mac(mac: str | None) -> str | None:
+    if not mac:
+        return None
+    oui = mac.strip().lower().replace("-", ":")[:8]
+    return _OUI_VENDORS.get(oui)
+
+
 # ---------------------------------------------------------------- app factory
 def create_app(settings: Settings, mode: str = "demo",
                pcap_path: str | None = None) -> FastAPI:
@@ -507,39 +531,99 @@ def create_app(settings: Settings, mode: str = "demo",
 
     @app.get("/api/traffic/sites")
     def traffic_sites(range: str = Query("24h"),
-                      limit: int = Query(200, ge=1, le=1000)) -> dict:
-        """Per-client network contacts from the domains table (DNS qname, TLS
-        SNI, HTTP Host, Suricata). Domain names only - never full URLs, and
-        never evidence of a verified website visit."""
+                      limit: int = Query(200, ge=1, le=1000),
+                      background: bool = Query(False)) -> dict:
+        """Per-client *sites* (eTLD+1) from the domains table.
+
+        Subdomains collapse to the registrable site (www./m./cdn. -> the site),
+        and OS / tracking / CDN background contacts are hidden unless
+        ``background=true``. Domain names only - never full URLs, and never
+        evidence of a verified website visit.
+        """
+        from .domains import (registrable_domain as _reg, is_background as _bg,
+                              evidence_rank as _rank)
+
         start, end, _ = bounds(range)
         rows = db.query(
-            """SELECT src_ip, domain, COUNT(*) AS hits, MIN(ts) AS first_seen,
-                      MAX(ts) AS last_seen, MAX(source) AS source
+            """SELECT src_ip, domain, source, category, COUNT(*) AS hits,
+                      MIN(ts) AS first_seen, MAX(ts) AS last_seen
                FROM domains WHERE ts>=? AND ts<?
-               GROUP BY src_ip, domain ORDER BY last_seen DESC LIMIT ?""",
-            (start, end, limit * 4),
+               GROUP BY src_ip, domain, source
+               ORDER BY last_seen DESC LIMIT ?""",
+            (start, end, limit * 8),
         )
-        items = []
+
+        # Browser-verified sites are used to *prefer/flag* rows, never to invent
+        # them - a network contact is still not a verified visit.
+        verified: set[str] = set()
+        if browser_pairing.is_paired():
+            try:
+                verified = {r["domain"]
+                            for r in db.verified_site_sessions(start, end, 200)}
+            except Exception:
+                verified = set()
+
+        groups: dict[tuple[str, str], dict] = {}
         for r in rows:
-            if not settings.in_monitored_subnet(r["src_ip"]):
+            ip = r["src_ip"]
+            if not settings.in_monitored_subnet(ip):
                 continue
-            host = db.query_one("SELECT mac FROM hosts WHERE ip=?", (r["src_ip"],))
+            site = _reg(r["domain"])
+            g = groups.get((ip, site))
+            if g is None:
+                g = groups[(ip, site)] = {
+                    "src_ip": ip, "domain": site, "subdomains": set(),
+                    "hits": 0, "first_seen": r["first_seen"],
+                    "last_seen": r["last_seen"], "sources": {}, "category": "site",
+                }
+            g["subdomains"].add(r["domain"])
+            g["hits"] += r["hits"]
+            src = (r["source"] or "packet").lower()
+            g["sources"][src] = g["sources"].get(src, 0) + r["hits"]
+            if r["first_seen"] and r["first_seen"] < g["first_seen"]:
+                g["first_seen"] = r["first_seen"]
+            if r["last_seen"] and r["last_seen"] > g["last_seen"]:
+                g["last_seen"] = r["last_seen"]
+            if (r["category"] or "site") != "site" and g["category"] == "site":
+                g["category"] = r["category"]
+
+        mac_cache: dict[str, str | None] = {}
+        items = []
+        for g in groups.values():
+            # strongest evidence names the row (http > sni > dns/packet)
+            src = max(g["sources"], key=lambda s: (_rank(s), g["sources"][s]))
+            bg = _bg(g["domain"], src)
+            if bg and not background:
+                continue
+            ip = g["src_ip"]
+            if ip not in mac_cache:
+                host = db.query_one("SELECT mac FROM hosts WHERE ip=?", (ip,))
+                mac_cache[ip] = (host or {}).get("mac")
             items.append({
-                "src_ip": r["src_ip"],
-                "mac": (host or {}).get("mac"),
-                "domain": r["domain"],
-                "hits": r["hits"],
-                "first_seen": r["first_seen"],
-                "last_seen": r["last_seen"],
-                "source": r["source"] or "packet",
-                "blocked": db.is_blocked(r["domain"], r["src_ip"]),
+                "src_ip": ip,
+                "mac": mac_cache[ip],
+                "domain": g["domain"],
+                "subdomains": sorted(g["subdomains"]),
+                "hits": g["hits"],
+                "first_seen": g["first_seen"],
+                "last_seen": g["last_seen"],
+                "source": src,
+                "category": g["category"],
+                "background": bg,
+                "verified": g["domain"] in verified,
+                "blocked": db.is_blocked(g["domain"], ip),
             })
-            if len(items) >= limit:
-                break
+
+        # verified first, then user-facing sites, newest first
+        items.sort(key=lambda i: (not i["verified"], i["background"],
+                                  -(i["last_seen"] or 0)))
+        items = items[:limit]
         return {"items": items, "range": range,
+                "background": background,
+                "verified_available": bool(verified),
                 "evidence": "network_contact",
-                "warning": "Network contacts from DNS/TLS SNI - domain names only; "
-                           "not verified visits."}
+                "warning": "Sites are grouped from DNS/TLS SNI/HTTP Host - domain "
+                           "names only; not verified visits."}
 
     # ------------------------------------------------------------ users page
     @app.get("/api/users")
@@ -571,6 +655,7 @@ def create_app(settings: Settings, mode: str = "demo",
                     "ip": host.get("ip"),
                     "hostname": host.get("hostname"),
                     "mac": host.get("mac"),
+                    "device": _vendor_from_mac(host.get("mac")),
                     "user": name,
                     "risk": host.get("risk") or 0,
                     "flagged_flows": host.get("flagged_flows") or 0,
@@ -594,26 +679,6 @@ def create_app(settings: Settings, mode: str = "demo",
         talkers = {t["ip"]: t for t in db.top_talkers(start, end, limit=1000)}
         from .domains import registrable_domain as _reg
 
-        def _vendor_from_mac(mac):
-            if not mac:
-                return None
-            oui = mac.strip().lower().replace("-", ":")[:8]
-            # small built-in OUI -> vendor map (best effort; full OS detection
-            # needs passive fingerprinting which is not available here)
-            _OUI = {
-                "00:1f:05": "Intel",
-                "3c:22:fb": "Apple",
-                "ac:de:48": "Apple",
-                "f4:f5:d8": "Google",
-                "7c:1e:52": "Microsoft",
-                "9e:fc:e8": "Microsoft (virtual)",
-                "00:50:56": "VMware",
-                "08:00:27": "VirtualBox",
-                "52:54:00": "QEMU/KVM",
-                "00:0c:29": "VMware",
-                "00:1c:42": "Parallels",
-            }
-            return _OUI.get(oui)
         hosts = db.users(start, end)
         # prefer clients on the monitored subnet; fall back to all seen hosts
         monitored = [h for h in hosts if settings.in_monitored_subnet(h["ip"])]

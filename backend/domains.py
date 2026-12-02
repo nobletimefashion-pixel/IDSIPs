@@ -56,19 +56,59 @@ _TRACKING_DOMAINS = {
 }
 
 
+# Multi-label public suffixes: the registrable domain keeps one more label.
+_MULTI_SUFFIXES = {
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "net.uk", "ltd.uk", "plc.uk",
+    "com.au", "net.au", "org.au", "edu.au", "gov.au", "id.au",
+    "co.nz", "net.nz", "org.nz", "govt.nz",
+    "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
+    "co.kr", "or.kr", "ne.kr",
+    "com.br", "com.cn", "com.mx", "com.tr", "com.sg", "com.hk", "com.tw",
+    "co.in", "co.za", "co.il", "co.id", "com.my", "com.ph", "com.pk", "com.ng",
+}
+# Shared hosting where the sub-label IS the site (foo.github.io is a site, not
+# a subdomain of github.io) - keep three labels.
+_SHARED_HOSTING = {
+    "github.io", "gitlab.io", "vercel.app", "netlify.app", "herokuapp.com",
+    "azurewebsites.net", "web.app", "firebaseapp.com", "pages.dev",
+}
+
+
 def registrable_domain(domain: str) -> str:
-    """Best-effort eTLD+1 (last two labels) so 'se-010.whiskergalaxy.com'
-    collapses to 'whiskergalaxy.com' and 'gemini.google.com' to 'google.com'."""
+    """Best-effort eTLD+1 so 'se-010.whiskergalaxy.com' collapses to
+    'whiskergalaxy.com', 'gemini.google.com' to 'google.com', and
+    'a.b.example.co.uk' to 'example.co.uk'."""
     d = (domain or "").lower().rstrip(".")
     if not d:
         return d
     parts = d.split(".")
     if len(parts) <= 2:
         return d
-    # common second-level public suffixes
-    if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "gov", "edu", "ac"):
+    last2 = ".".join(parts[-2:])
+    if last2 in _SHARED_HOSTING and len(parts) >= 3:
         return ".".join(parts[-3:])
-    return ".".join(parts[-2:])
+    if last2 in _MULTI_SUFFIXES and len(parts) >= 3:
+        return ".".join(parts[-3:])
+    return last2
+
+
+def is_background(domain: str, source: str = "") -> bool:
+    """True for OS / tracking / CDN noise that should be hidden by default.
+
+    An explicit TLS SNI or HTTP Host means the client asked for that name, so
+    it is a user-facing site even when the address belongs to a CDN. A DNS-only
+    contact may just be a CDN edge or a background service, so it is treated as
+    background.
+    """
+    if (source or "").lower() in ("sni", "http"):
+        return False
+    return classify_domain(domain) in ("os", "tracking", "cdn")
+
+
+def evidence_rank(source: str) -> int:
+    """Higher is stronger evidence that a site was actually requested:
+    HTTP Host (2) > TLS SNI (1) > everything else (0)."""
+    return {"http": 2, "sni": 1}.get((source or "").lower(), 0)
 
 
 def classify_domain(domain: str) -> str:
